@@ -76,6 +76,7 @@ cd voice-client && uv run test_mic_client.py
 | [Development Guide](docs/guides/DEVELOPMENT.md) | Local development setup |
 | [Client Setup](docs/guides/CLIENT_SETUP.md) | Mac/mobile client configuration |
 | [Observability Guide](docs/guides/OBSERVABILITY.md) | Prometheus, Grafana, GPU metrics |
+| [Load Testing Guide](docs/guides/LOAD_TESTING.md) | Performance testing & benchmarks |
 | [Configuration Reference](docs/reference/CONFIGURATION.md) | All config options |
 | [Security Guide](docs/reference/SECURITY.md) | Security features & best practices |
 | [Roadmap](docs/ROADMAP.md) | Project phases & future plans |
@@ -99,11 +100,15 @@ voice-voice-workflow/
 
 ## Current Status
 
-✅ **Phase 3.6 Complete** - Production-ready deployment with:
+✅ **Phase 5 Complete** - Observability & Load Testing:
 - E2E voice-to-voice working
 - Kubernetes best practices (resources, probes, PDB)
 - Security hardening (non-root, read-only FS, secrets)
-- Graceful shutdown
+- Prometheus metrics (ASR/LLM/TTS latency, request rates)
+- Grafana dashboards (Voice Gateway + GPU metrics)
+- Load testing framework (tested up to 50 concurrent users)
+
+**Benchmark Results** (50 users): P50=1.3s, P95=1.9s, 100% success rate, 11 req/s
 
 See [ROADMAP.md](docs/ROADMAP.md) for detailed progress and future plans.
 

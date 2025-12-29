@@ -1,0 +1,311 @@
+# Load Test Results & Analysis
+
+**Test Date**: December 29, 2025  
+**Test Environment**: Kubernetes cluster with Voice Gateway, Riva ASR/TTS, LLama 3.1 8B NIM  
+**Audio Files**: 3 test files (4.77s, 4.83s, 5.54s) at 16kHz
+
+---
+
+## Executive Summary
+
+| Metric | Baseline | Light | Medium | Heavy | GPU Sat | Breakpoint |
+|--------|----------|-------|--------|-------|---------|------------|
+| **Users** | 1 | 5 | 20 | 50 | 75 | 100 |
+| **Success Rate** | 100% ✅ | 100% ✅ | 100% ✅ | 100% ✅ | 100% ✅ | 100% ✅ |
+| **Total Requests** | 10 | 192 | 2,177 | 4,108 | 3,497 | 5,679 |
+| **Throughput** | 0.33 req/s | 1.45 req/s | 6.44 req/s | 11.00 req/s | 10.99 req/s | 11.18 req/s |
+| **E2E P50** | 242ms | 243ms | 373ms | 1,319ms | 2,496ms | 3,304ms |
+| **E2E P95** | 516ms | 539ms | 745ms | 1,844ms | 3,116ms | 4,045ms |
+| **E2E P99** | 516ms | 569ms | 838ms | 2,034ms | 3,334ms | 4,231ms |
+
+### Key Findings
+
+1. ✅ **System maintains 100% success rate** across ALL load levels (1-100 concurrent users)
+2. ✅ **No breakpoint found** - System handles 100 users without failures
+3. ⚠️ **Throughput plateaus at ~11 req/s** beyond 50 users (GPU saturation)
+4. ⚠️ **Latency increases significantly**: E2E P50 goes from 242ms → 3,304ms (13.6x) at 100 users
+5. 🔴 **GPU is saturated**: Throughput stops scaling beyond 50 users despite 2x more users
+6. 📊 **Bottleneck identified**: LLM TTFT shows most degradation (29x at 100 users)
+
+---
+
+## Detailed Results by Scenario
+
+### 1. Baseline Test (1 User)
+
+**Configuration**: 1 user, 30s hold, 10 requests
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 242ms | 516ms | 516ms | 516ms |
+| ASR | 494ms | 545ms | 545ms | 545ms |
+| LLM TTFT | 44ms | 49ms | 49ms | 49ms |
+| LLM Total | 430ms | 1,177ms | 1,177ms | 1,177ms |
+| TTS | 195ms | 473ms | 473ms | 473ms |
+| **Total Duration** | 951ms | 1,763ms | 1,763ms | 1,763ms |
+
+**Interpretation**: 
+- This is the **baseline latency floor** - best possible performance
+- E2E P50 of 242ms is excellent for real-time voice
+- LLM generation time varies significantly (430ms-1.2s) depending on response length
+- ASR consistently takes ~500ms for 4-5s audio files
+
+---
+
+### 2. Light Load Test (5 Users)
+
+**Configuration**: 5 users, 10s ramp, 120s hold, 5s ramp-down
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 243ms | 539ms | 569ms | 582ms |
+| ASR | 533ms | 820ms | 905ms | 953ms |
+| LLM TTFT | 49ms | 63ms | 82ms | 357ms |
+| LLM Total | 444ms | 1,231ms | 1,247ms | 1,252ms |
+| TTS | 188ms | 490ms | 523ms | 539ms |
+| **Total Duration** | 1,019ms | 2,092ms | 2,180ms | 2,222ms |
+
+**Interpretation**:
+- ✅ E2E latency nearly identical to baseline (243ms vs 242ms P50)
+- ✅ System handles 5 concurrent users with no degradation
+- Slight increase in ASR P95 (820ms vs 545ms) - acceptable variance
+- **Verdict**: System operates efficiently at light load
+
+---
+
+### 3. Medium Load Test (20 Users)
+
+**Configuration**: 20 users, 30s ramp, 300s hold, 10s ramp-down
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 373ms | 745ms | 838ms | 1,438ms |
+| ASR | 576ms | 726ms | 795ms | 931ms |
+| LLM TTFT | 69ms | 122ms | 160ms | 483ms |
+| LLM Total | 552ms | 1,465ms | 1,541ms | 1,707ms |
+| TTS | 291ms | 660ms | 755ms | 1,345ms |
+| **Total Duration** | 1,199ms | 2,245ms | 2,378ms | 2,749ms |
+
+**Interpretation**:
+- E2E P50 increases 54% (242ms → 373ms) - first sign of contention
+- LLM TTFT increases 57% (44ms → 69ms) - GPU queuing begins
+- TTS P50 increases 49% (195ms → 291ms) - GPU contention
+- ASR remains stable (576ms P50) - ASR is not the bottleneck
+- **Verdict**: Moderate degradation, still acceptable for production
+
+---
+
+### 4. Heavy Load Test (50 Users)
+
+**Configuration**: 50 users, 60s ramp, 300s hold, 15s ramp-down
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 1,319ms | 1,844ms | 2,034ms | 2,297ms |
+| ASR | 1,074ms | 1,295ms | 1,403ms | 1,569ms |
+| LLM TTFT | 498ms | 680ms | 798ms | 998ms |
+| LLM Total | 1,353ms | 2,491ms | 2,684ms | 2,941ms |
+| TTS | 786ms | 1,289ms | 1,423ms | 1,647ms |
+| **Total Duration** | 2,985ms | 4,309ms | 4,589ms | 5,089ms |
+
+**Interpretation**:
+- E2E P50 increases 5.4x (242ms → 1,319ms) under 50x load
+- **LLM TTFT is the primary bottleneck**: 11x increase (44ms → 498ms)
+- **TTS also significant**: 4x increase (195ms → 786ms)
+- ASR doubles (494ms → 1,074ms) - GPU contention affecting ASR too
+- **Verdict**: System is under stress but maintains 100% success rate
+
+---
+
+### 5. GPU Saturation Test (75 Users)
+
+**Configuration**: 75 users, 120s ramp, 180s hold, 20s ramp-down, **0.25s think time** (very aggressive)
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 2,496ms | 3,116ms | 3,334ms | 3,623ms |
+| ASR | 1,633ms | 1,928ms | 2,048ms | 2,431ms |
+| LLM TTFT | 1,090ms | 1,322ms | 1,427ms | 1,620ms |
+| LLM Total | 2,532ms | 4,385ms | 4,655ms | 4,996ms |
+| TTS | 1,371ms | 1,902ms | 2,048ms | 2,460ms |
+| **Total Duration** | 5,321ms | 7,472ms | 7,879ms | 8,341ms |
+
+**Interpretation**:
+- 🔴 **Throughput plateaus**: 10.99 req/s (same as 50 users!) - GPU is saturated
+- E2E P50 doubles from heavy load (1,319ms → 2,496ms)
+- All components show significant degradation
+- **Verdict**: GPU saturation point reached - more users don't increase throughput
+
+---
+
+### 6. Breakpoint Test (100 Users) ✅
+
+**Configuration**: 100 users, 180s ramp, 300s hold, 30s ramp-down, 0.5s think time
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 3,304ms | 4,045ms | 4,231ms | 4,671ms |
+| ASR | 2,053ms | 2,398ms | 2,521ms | 2,822ms |
+| LLM TTFT | 1,493ms | 1,787ms | 1,896ms | 2,084ms |
+| LLM Total | 3,374ms | 5,781ms | 6,026ms | 6,434ms |
+| TTS | 1,771ms | 2,377ms | 2,546ms | 2,861ms |
+| **Total Duration** | 6,994ms | 9,800ms | 10,144ms | 10,456ms |
+
+**Interpretation**:
+- ✅ **100% success rate maintained** - No breakpoint found at 100 users!
+- 🔴 **Throughput unchanged**: 11.18 req/s (GPU-bound)
+- E2E P50 is 13.6x baseline (242ms → 3,304ms)
+- LLM TTFT is 33.9x baseline (44ms → 1,493ms) - massive queuing
+- Total request duration approaching 10 seconds
+- **Verdict**: System is highly resilient but severely latency-degraded
+
+---
+
+## Component Latency Analysis
+
+### Latency Breakdown by Load Level
+
+```
+Component Latency P50 (ms)
+
+                Baseline   Light    Medium   Heavy   GPU-Sat  Breakpoint   Δ (Max/Baseline)
+ASR              494       533      576      1,074    1,633     2,053        4.2x
+LLM TTFT          44        49       69        498    1,090     1,493       33.9x  ← Primary bottleneck
+LLM Total        430       444      552      1,353    2,532     3,374        7.8x
+TTS              195       188      291        786    1,371     1,771        9.1x   ← Secondary bottleneck
+E2E              242       243      373      1,319    2,496     3,304       13.6x
+```
+
+### Bottleneck Identification
+
+| Component | Heavy (50u) | Breakpoint (100u) | Analysis |
+|-----------|-------------|-------------------|----------|
+| **LLM TTFT** | 11.3x | **33.9x** | 🔴 Primary bottleneck - GPU queuing for LLM inference |
+| **TTS** | 4.0x | **9.1x** | 🟡 Secondary bottleneck - GPU contention with ASR/LLM |
+| **LLM Total** | 3.1x | 7.8x | 🟡 Token generation slows under load |
+| **ASR** | 2.2x | 4.2x | 🟢 Most stable - Riva handles concurrent requests well |
+
+---
+
+## Throughput Analysis
+
+### Throughput Scaling
+
+| Users | Throughput (req/s) | Efficiency | Notes |
+|-------|-------------------|------------|-------|
+| 1 | 0.33 | 100% (baseline) | Single user baseline |
+| 5 | 1.45 | 87% | Near-linear scaling |
+| 20 | 6.44 | 97% | Excellent scaling |
+| 50 | 11.00 | 66% | Diminishing returns begin |
+| 75 | **10.99** | 44% | 🔴 GPU saturation - no improvement! |
+| 100 | **11.18** | 34% | 🔴 GPU fully saturated |
+
+**Key Finding**: Throughput plateaus at ~11 req/s beyond 50 users. The GPU is the bottleneck.
+
+### Throughput Graph (Conceptual)
+
+```
+Throughput (req/s)
+    ^
+ 12 |                                ●────●────●  Plateau at ~11 req/s (GPU limit)
+ 10 |                               /     Heavy  GPU-Sat  Breakpoint
+  8 |                              /       (50)   (75)     (100)
+  6 |                    ●────────/  Medium (6.4)
+  4 |                   /
+  2 |          ●───────/               Light (1.5)
+  0 |●────────/                        Baseline (0.3)
+    +─────────┼─────────┼─────────┼─────────┼─────────> Users
+              5        20        50        75       100
+```
+
+### GPU Saturation Evidence
+
+| Metric | 50 Users | 75 Users | 100 Users | Change |
+|--------|----------|----------|-----------|--------|
+| Throughput | 11.00 | 10.99 | 11.18 | **Flat** |
+| E2E P50 | 1,319ms | 2,496ms | 3,304ms | **+150%** |
+| Users | 50 | 75 (+50%) | 100 (+100%) | - |
+
+**Conclusion**: Adding 50% or 100% more users yields **zero throughput improvement** but doubles latency. This is classic GPU saturation behavior.
+
+---
+
+## Observations & Recommendations
+
+### What's Working Well ✅
+
+1. **100% Success Rate**: No errors or timeouts across **15,563 total requests** (all scenarios)
+2. **Extremely Resilient**: System handles 100 concurrent users without any failures
+3. **ASR Stability**: Riva ASR handles concurrent requests efficiently (only 4.2x degradation)
+4. **Graceful Degradation**: Latency increases but requests always complete successfully
+
+### Areas of Concern ⚠️
+
+1. **GPU Saturation at 50 users**: Throughput stops scaling beyond this point
+2. **LLM TTFT Degradation**: 34x increase at 100 users indicates severe GPU queuing
+3. **P50 > 3 seconds at 100 users**: Unacceptable for real-time voice UX
+4. **Total duration approaching 10s**: Complete round-trip too long for conversation
+
+### Recommendations
+
+| Priority | Recommendation | Expected Impact |
+|----------|---------------|-----------------|
+| **Critical** | Add second GPU or LLM replicas | Break throughput plateau, reduce TTFT |
+| **High** | Set max concurrent users to 50 | Maintain P95 < 2s latency |
+| **Medium** | Run 4-hour endurance test | Catch memory leaks |
+| **Medium** | Test with variable audio lengths | Validate real-world scenarios |
+| **Low** | Add TTS replicas if TTS becomes bottleneck | Reduce TTS latency |
+
+### Capacity Planning
+
+| SLA Target | Max Users | Expected P95 | Notes |
+|------------|-----------|--------------|-------|
+| P95 < 1s | 20 | ~750ms | Conservative, excellent UX |
+| P95 < 2s | 50 | ~1.8s | Recommended production limit |
+| P95 < 3.5s | 75 | ~3.1s | Acceptable for background processing |
+| P95 < 5s | 100 | ~4.0s | Degraded but functional |
+
+---
+
+## Comparison with Previous Results (Dec 25, 2025)
+
+| Metric | Dec 25 (Heavy) | Dec 29 (Heavy) | Change |
+|--------|---------------|----------------|--------|
+| Requests | 4,096 | 4,108 | +0.3% |
+| Success Rate | 100% | 100% | Same |
+| Throughput | 10.96 req/s | 11.00 req/s | +0.4% |
+| E2E P50 | 1,318ms | 1,319ms | Same |
+| E2E P95 | 1,855ms | 1,844ms | -0.6% |
+| E2E P99 | 2,094ms | 2,034ms | -2.9% |
+
+**Conclusion**: System performance is **consistent and reproducible** across test runs.
+
+---
+
+## Test Artifacts
+
+Results files saved in `/services/voice-gateway/tests/load/`:
+- `baseline_results.json`
+- `light_results_new.json`  
+- `medium_results.json`
+- `heavy_results_new.json`
+- `gpu_saturation_results.json`
+- `breakpoint_results.json`
+
+---
+
+## Next Steps
+
+Based on these results, the following tests are recommended (see [ROADMAP.md](../ROADMAP.md#phase-6-testing-expansion-)):
+
+1. [x] ~~**Breakpoint test**: Find where success rate drops below 100%~~ ✅ Completed - No breakpoint found at 100 users!
+2. [x] ~~**GPU saturation test**: Identify GPU limits~~ ✅ Completed - Saturates at ~11 req/s
+3. [ ] **Extended endurance**: 4-hour test at 25 users
+4. [ ] **Variable audio**: Test with 0.5s to 30s audio files
+5. [ ] **Multi-language**: Test concurrent en-US and hi-IN
+6. [ ] **Higher breakpoint**: Test 150+ users to find actual failure point
+
+---
+
+*Last updated: December 29, 2025*
+

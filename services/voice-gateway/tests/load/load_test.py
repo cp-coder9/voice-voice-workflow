@@ -104,7 +104,7 @@ def parse_args():
     scenario_group.add_argument(
         "--scenario", "-s",
         type=str,
-        choices=["baseline", "light", "medium", "heavy", "spike", "endurance"],
+        choices=["baseline", "light", "medium", "heavy", "spike", "endurance", "breakpoint", "gpu_saturation"],
         help="Use a predefined test scenario",
     )
     scenario_group.add_argument(

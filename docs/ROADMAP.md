@@ -45,16 +45,16 @@
 
 ### Phase 4: Optimization & Scalability 🚧
 
-- [ ] Latency Tuning (measure E2E, optimize buffers)
+- [x] Latency Tuning (measured E2E, baseline established)
 - [ ] Ingress (expose gRPC externally with HTTP/2)
 - [ ] Horizontal Pod Autoscaling (HPA)
-- [ ] Load Testing (Locust/K6)
+- [x] Load Testing Framework
 
 ---
 
-## Planned Phases
+## Completed Phase
 
-### Phase 5: Observability 🚧 (2025-12-25)
+### Phase 5: Observability ✅ (2025-12-25)
 
 - [x] Prometheus Metrics
   - ASR latency histogram (`voice_gateway_asr_latency_seconds`)
@@ -62,19 +62,64 @@
   - LLM total generation time (`voice_gateway_llm_total_seconds`)
   - TTS synthesis time (`voice_gateway_tts_latency_seconds`)
   - E2E latency (`voice_gateway_e2e_latency_seconds`)
-  - Request counts, error rates
+  - Request counts, error rates, active streams
 - [x] DCGM GPU Metrics Integration
   - GPU utilization, memory, temperature, power
   - Pre-built dashboard (ID: 12239)
 - [x] Grafana Dashboards
   - Custom Voice Gateway dashboard
   - Latency breakdown panels (ASR/LLM/TTS)
-- [ ] OpenTelemetry Tracing
+  - Load Testing section (users, throughput, latency distribution)
+- [x] Load Testing Framework
+  - Custom Python async framework (asyncio + gRPC)
+  - Predefined scenarios (baseline, light, medium, heavy, spike, endurance)
+  - Results collector with percentile calculations
+  - JSON report generation
+  - Audio pool management (WAV files)
+  - **Benchmark**: 50 users, 4,096 requests, 100% success, P50=1.3s
+- [ ] OpenTelemetry Tracing (future)
   - Span tracking across ASR→LLM→TTS
   - Distributed trace context
-- [ ] Alerting (PagerDuty/Slack)
+- [ ] Alerting (future)
+  - PagerDuty/Slack integration
 
-### Phase 6: Production Readiness 📋
+### Phase 6: Testing Expansion 📋
+
+**Goal**: Extend load testing to validate production SLAs and find system limits.
+
+#### Breakpoint & Saturation Testing
+- [ ] **Breakpoint scenario** (100+ users, slow ramp to find failure threshold)
+- [ ] **GPU saturation testing** (identify GPU memory limits)
+- [ ] **Connection pool exhaustion** (max concurrent gRPC streams)
+
+#### Extended Endurance Testing
+- [ ] **4-hour endurance test** (25 users, catch memory leaks)
+- [ ] **8-hour overnight test** (detect slow resource exhaustion)
+- [ ] **Memory leak monitoring** (track gateway/Riva/NIM memory over time)
+
+#### Variable Audio Testing
+- [ ] **Ultra-short audio** (0.5-1s: "Yes", "No")
+- [ ] **Long audio** (20-30s+: complex questions)
+- [ ] **Mixed audio pool** (realistic traffic distribution)
+
+#### Component Isolation Testing
+- [ ] **ASR-only load test** (direct Riva stress test)
+- [ ] **LLM-only load test** (direct NIM stress test)
+- [ ] **TTS-only load test** (direct Riva TTS stress test)
+- [ ] **Gateway mock test** (gateway scalability with mocked backends)
+
+#### Multi-Language Load Testing
+- [ ] **Concurrent language testing** (en-US + hi-IN simultaneous)
+- [ ] **Language-specific benchmarks** (per-language latency baselines)
+
+#### Failure Injection Testing
+- [ ] **Network latency injection** (simulate degraded network)
+- [ ] **Service timeout simulation** (test graceful degradation)
+- [ ] **Partial failure testing** (one backend down, others up)
+
+---
+
+### Phase 7: Production Readiness 📋
 
 - [ ] TLS for gRPC
 - [ ] API Authentication
@@ -163,10 +208,11 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 |---------|----------|-------|
 | Echo Cancellation | High | Required for speaker mode |
 | Barge-in | High | Required for natural UX |
-| Observability | Medium | Prometheus + OTEL |
-| Load Testing | Medium | Locust/K6 |
+| **Load Test Expansion** | High | Breakpoint, endurance, component isolation |
+| OpenTelemetry Tracing | Medium | Distributed tracing |
 | TLS | Medium | Security for external access |
 | Multi-language | Low | Hindi models available |
+| Alerting | Low | PagerDuty/Slack |
 
 ---
 
@@ -176,6 +222,8 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 |---------|------|------------|
 | 0.1.0 | 2025-12-23 | Initial E2E working |
 | 0.2.0 | 2025-12-24 | Production hardening, security |
-| 0.3.0 | TBD | Observability |
+| 0.3.0 | 2025-12-25 | Observability (Prometheus, Grafana, DCGM) |
+| 0.4.0 | 2025-12-25 | Load testing framework, benchmarks |
+| 0.5.0 | TBD | Testing expansion (breakpoint, endurance, isolation) |
 | 1.0.0 | TBD | Production release |
 

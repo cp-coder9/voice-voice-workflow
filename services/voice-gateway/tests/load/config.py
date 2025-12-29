@@ -17,6 +17,8 @@ class TestScenario(Enum):
     HEAVY = "heavy"             # 50 users, stress test
     SPIKE = "spike"             # Sudden burst to 100 users
     ENDURANCE = "endurance"     # 20 users for 30 minutes
+    BREAKPOINT = "breakpoint"   # 100 users, slow ramp to find failure threshold
+    GPU_SATURATION = "gpu_saturation"  # 75 users, aggressive think time to saturate GPU
 
 
 @dataclass
@@ -103,6 +105,22 @@ class LoadTestConfig:
                 "hold_time": 1800,       # 30 minutes
                 "ramp_down_time": 10,
                 "think_time": 3.0,
+            },
+            TestScenario.BREAKPOINT: {
+                "max_users": 100,
+                "ramp_up_time": 180,     # 3 min slow ramp to observe degradation
+                "hold_time": 300,        # 5 min hold at peak
+                "ramp_down_time": 30,
+                "think_time": 0.5,       # Aggressive - push the system
+                "request_timeout": 120.0,  # Longer timeout for stressed system
+            },
+            TestScenario.GPU_SATURATION: {
+                "max_users": 75,
+                "ramp_up_time": 120,     # 2 min ramp
+                "hold_time": 180,        # 3 min hold
+                "ramp_down_time": 20,
+                "think_time": 0.25,      # Very aggressive - saturate GPU
+                "request_timeout": 120.0,
             },
         }
         

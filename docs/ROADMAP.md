@@ -47,8 +47,102 @@
 
 - [x] Latency Tuning (measured E2E, baseline established)
 - [ ] Ingress (expose gRPC externally with HTTP/2)
-- [ ] Horizontal Pod Autoscaling (HPA)
 - [x] Load Testing Framework
+- 🚧 **Horizontal Pod Autoscaling (Custom Metrics)** - In Progress
+
+---
+
+## Phase 4.5: HPA with Custom Metrics (Prometheus Adapter) 🚧
+
+**Goal**: Implement Kubernetes-native HPA using custom NIM metrics for proactive autoscaling.
+
+**Approach Decision**: See [HPA Design Analysis](guides/HPA_DESIGN_ANALYSIS.md) for detailed comparison of options.
+
+**Selected: Prometheus Adapter + K8s HPA** (Option B)
+- Uses native K8s HPA with custom metrics from Prometheus Adapter
+- Best scaling signal: `num_requests_waiting` (queue depth) - proactive scaling
+- No operator conflicts - works alongside NIM Operator
+- Industry standard approach for custom metric autoscaling
+
+**Architecture**:
+```
+                        Prometheus
+                            │
+                   metrics: num_requests_waiting,
+                           num_requests_running,
+                           request_latency
+                            │
+                            ▼
+                 ┌─────────────────────┐
+                 │  Prometheus Adapter │
+                 │  (Custom Metrics    │
+                 │   API Server)       │
+                 └──────────┬──────────┘
+                            │
+         ┌──────────────────┼──────────────────┐
+         │                  │                  │
+         ▼                  ▼                  ▼
+    ┌─────────┐       ┌─────────┐       ┌─────────┐
+    │  HPA    │       │  HPA    │       │  HPA    │
+    │Gateway  │       │  LLM    │       │ (Riva)  │
+    │ 1-5     │       │  1-2    │       │ fixed   │
+    └────┬────┘       └────┬────┘       └─────────┘
+         │                 │
+         ▼                 ▼
+    ┌─────────┐       ┌─────────┐
+    │ Gateway │──────▶│ LLM NIM │
+    │  pods   │       │GPU 0 + 2│
+    └─────────┘       └─────────┘
+```
+
+**Infrastructure**: 
+- 2 nodes (1 master, 1 worker)
+- 3x NVIDIA A100 80GB GPUs on worker node
+- GPU 0: LLM primary, GPU 1: Riva ASR/TTS, GPU 2: LLM replica (available)
+
+**Best Scaling Metric for LLM (from NIM Application Metrics)**:
+| Metric | Description | Why It's Best |
+|--------|-------------|---------------|
+| `num_requests_waiting` | Queue depth | **BEST!** Proactive, scales BEFORE latency degrades |
+| `num_requests_running` | Active requests | Direct load indicator |
+| `time_to_first_token_seconds` | TTFT histogram | User experience metric |
+
+**Expected Capacity**:
+| Configuration | LLM Pods | Throughput | Max Users (P95<2s) |
+|---------------|----------|------------|---------------------|
+| Current | 1 | ~11 req/s | 50 |
+| Scaled | 2 | ~22 req/s | 100+ |
+
+#### Phase 4.5.1: Prometheus Adapter Setup ⬜
+- [ ] Install Prometheus Adapter via Helm
+- [ ] Configure custom metrics rules for NIM metrics
+- [ ] Verify custom metrics API (`kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1`)
+- [ ] Test metric availability (`num_requests_waiting`, `num_requests_running`)
+
+#### Phase 4.5.2: LLM Autoscaling (Primary Target) ⬜
+- [ ] Create HPA for LLM deployment targeting `num_requests_waiting`
+- [ ] Configure scaling triggers:
+  - Scale up: `num_requests_waiting > 5` (proactive - scales before latency degrades)
+  - Scale down: `num_requests_waiting < 1` AND sustained low load
+- [ ] Set replica bounds: min=1, max=2 (limited by GPU count)
+- [ ] Configure long scale-down stabilization (LLM startup ~3-5 min)
+- [ ] Load test with 50+ users to verify scaling behavior
+- [ ] Verify GPU 2 allocation for second replica
+
+#### Phase 4.5.3: Gateway Autoscaling ⬜
+- [ ] Create HPA for Gateway deployment targeting `active_streams` or CPU
+- [ ] Configure scaling triggers:
+  - Scale up: `cpu > 70%` OR `active_streams > 30`
+  - Scale down: `cpu < 40%` AND sustained low load
+- [ ] Set replica bounds: min=1, max=5
+- [ ] Load test to verify scaling behavior
+
+#### Phase 4.5.4: Fine-tuning & Documentation ⬜
+- [ ] Tune scaling thresholds based on load test results
+- [ ] Add Grafana dashboard panels for autoscaling metrics
+- [ ] Document scaling behavior and thresholds
+- [ ] Create runbook for scaling issues
+- [ ] Update Helm chart with HPA resources
 
 ---
 
@@ -83,13 +177,13 @@
 - [ ] Alerting (future)
   - PagerDuty/Slack integration
 
-### Phase 6: Testing Expansion 📋
+### Phase 6: Testing Expansion 📋 (Partially Complete)
 
 **Goal**: Extend load testing to validate production SLAs and find system limits.
 
-#### Breakpoint & Saturation Testing
-- [ ] **Breakpoint scenario** (100+ users, slow ramp to find failure threshold)
-- [ ] **GPU saturation testing** (identify GPU memory limits)
+#### Breakpoint & Saturation Testing ✅
+- [x] **Breakpoint scenario** (100 users, 5,679 requests, 100% success) ✅
+- [x] **GPU saturation testing** (saturates at ~11 req/s, GPU-bound) ✅
 - [ ] **Connection pool exhaustion** (max concurrent gRPC streams)
 
 #### Extended Endurance Testing
@@ -206,9 +300,10 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 
 | Feature | Priority | Notes |
 |---------|----------|-------|
+| **HPA with Custom Metrics** | 🔴 Critical | In progress - enables 2x throughput |
 | Echo Cancellation | High | Required for speaker mode |
 | Barge-in | High | Required for natural UX |
-| **Load Test Expansion** | High | Breakpoint, endurance, component isolation |
+| Load Test Expansion | Medium | Endurance, component isolation (breakpoint done ✅) |
 | OpenTelemetry Tracing | Medium | Distributed tracing |
 | TLS | Medium | Security for external access |
 | Multi-language | Low | Hindi models available |
@@ -224,6 +319,8 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 | 0.2.0 | 2025-12-24 | Production hardening, security |
 | 0.3.0 | 2025-12-25 | Observability (Prometheus, Grafana, DCGM) |
 | 0.4.0 | 2025-12-25 | Load testing framework, benchmarks |
-| 0.5.0 | TBD | Testing expansion (breakpoint, endurance, isolation) |
+| 0.4.5 | 2025-12-29 | Breakpoint & GPU saturation testing |
+| 0.5.0 | TBD | HPA with Custom Metrics (Prometheus Adapter) |
+| 0.6.0 | TBD | Testing expansion (endurance, isolation) |
 | 1.0.0 | TBD | Production release |
 

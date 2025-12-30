@@ -52,7 +52,7 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
         
         # Set service info for metrics
         METRICS.set_info(
-            version="0.2.0",
+            version="0.5.0",
             model=self.llm_client.model,
             asr_lang=os.getenv("ASR_LANGUAGE", "en-US")
         )

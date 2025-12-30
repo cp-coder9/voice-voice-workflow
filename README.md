@@ -78,6 +78,7 @@ cd voice-client && uv run test_mic_client.py
 | [Observability Guide](docs/guides/OBSERVABILITY.md) | Prometheus, Grafana, GPU metrics |
 | [HPA Design](docs/guides/HPA_DESIGN_ANALYSIS.md) | Autoscaling with custom metrics |
 | [Load Testing Guide](docs/guides/LOAD_TESTING.md) | Performance testing & benchmarks |
+| [Load Test Results](docs/guides/LOAD_TEST_RESULTS.md) | Detailed benchmark analysis |
 | [Configuration Reference](docs/reference/CONFIGURATION.md) | All config options |
 | [Security Guide](docs/reference/SECURITY.md) | Security features & best practices |
 | [Roadmap](docs/ROADMAP.md) | Project phases & future plans |
@@ -111,14 +112,15 @@ voice-voice-workflow/
 - Security hardening (non-root, read-only FS, secrets)
 - Prometheus metrics (ASR/LLM/TTS latency, request rates)
 - Grafana dashboards (Voice Gateway + GPU metrics)
-- Load testing framework (tested up to 50 concurrent users)
+- Load testing framework (tested up to 100 concurrent users)
 
-🚧 **Phase 4.5 In Progress** - HPA with Custom Metrics:
-- Prometheus Adapter + queue-depth scaling for LLM
-- Custom metrics: `num_requests_waiting`, `voice_gateway_active_streams`
+✅ **Phase 4.5 Complete** - HPA with Custom Metrics:
+- Prometheus Adapter + GPU/queue-depth scaling for LLM
+- Custom metrics: `dcgm_gpu_utilization`, `num_requests_waiting`, `voice_gateway_active_streams`
+- Automated setup: `./scripts/setup_autoscaling.sh`
 - See [HPA Design](docs/guides/HPA_DESIGN_ANALYSIS.md)
 
-**Benchmark Results** (50 users): P50=1.3s, P95=1.9s, 100% success rate, 11 req/s
+**Benchmark Results** (100 users): P50=3.3s, P95=4.0s, 100% success rate, 11 req/s (GPU-bound)
 
 See [ROADMAP.md](docs/ROADMAP.md) for detailed progress and future plans.
 

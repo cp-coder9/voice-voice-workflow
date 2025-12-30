@@ -342,7 +342,7 @@ riva:
 # Using manifest: k8s/infra/nim-llm.yaml
 nim:
   enabled: false              # false = already deployed separately
-  image: nvcr.io/nim/meta/llama3-8b-instruct:latest
+  image: nvcr.io/nim/meta/llama-3.1-8b-instruct:1.3.3
   replicas: 1
   resources:
     limits:

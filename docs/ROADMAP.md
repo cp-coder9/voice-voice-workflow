@@ -52,7 +52,7 @@
 
 ---
 
-## Phase 4.5: HPA with Custom Metrics (Prometheus Adapter) 🚧
+## Phase 4.5: HPA with Custom Metrics (Prometheus Adapter) ✅
 
 **Goal**: Implement Kubernetes-native HPA using custom NIM metrics for proactive autoscaling.
 
@@ -117,40 +117,40 @@
 | Current | 1 | ~11 req/s | 50 |
 | Scaled | 2 | ~22 req/s | 100+ |
 
-#### Phase 4.5.1: Observability Setup ⬜
-- [ ] Create ServiceMonitor for NIM (`k8s/observability/nim-servicemonitor.yaml`)
-- [ ] Create PrometheusRules for recording rules (`k8s/observability/prometheus-rules.yaml`)
-- [ ] Verify recording rules in Prometheus UI (`nim:requests_waiting:total`, etc.)
+#### Phase 4.5.1: Observability Setup ✅
+- [x] Create ServiceMonitor for NIM (`k8s/observability/nim-servicemonitor.yaml`)
+- [x] Create PrometheusRules for recording rules (`k8s/observability/prometheus-rules.yaml`)
+- [x] Verify recording rules in Prometheus UI (`nim:requests_waiting:total`, etc.)
 
-#### Phase 4.5.2: Prometheus Adapter ⬜
-- [ ] Install Prometheus Adapter via Helm
-- [ ] Configure adapter rules (`k8s/observability/prometheus-adapter-values.yaml`)
-- [ ] Verify custom metrics API: `kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1`
-- [ ] Test metrics: `nim_requests_waiting`, `nim_gpu_utilization`, `gateway_active_streams`
+#### Phase 4.5.2: Prometheus Adapter ✅
+- [x] Install Prometheus Adapter via Helm
+- [x] Configure adapter rules (`k8s/observability/prometheus-adapter-values.yaml`)
+- [x] Verify custom metrics API: `kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1`
+- [x] Test metrics: `dcgm_gpu_utilization`, `num_requests_waiting`, `voice_gateway_active_streams`
 
-#### Phase 4.5.3: LLM Autoscaling ⬜
-- [ ] Create HPA (`k8s/autoscaling/nim-hpa.yaml`)
-- [ ] Scaling triggers:
-  - Primary: `num_requests_waiting > 0` (queue building)
-  - Secondary: `gpu_utilization > 70%` (sustained load)
-- [ ] Replica bounds: min=1, max=2 (GPU availability)
-- [ ] Scale-down stabilization: 600s (LLM ~5 min startup)
-- [ ] Load test with 50+ users to trigger scaling
-- [ ] Verify GPU 2 allocation for second replica
+#### Phase 4.5.3: LLM Autoscaling ✅
+- [x] Create HPA (`k8s/autoscaling/nim-hpa.yaml`)
+- [x] Scaling triggers:
+  - Primary: `dcgm_gpu_utilization > 50%` (GPU utilization)
+  - Secondary: `num_requests_waiting > 1` (queue building)
+- [x] Replica bounds: min=1, max=2 (GPU availability)
+- [x] Scale-down stabilization: 300s (5 min)
+- [x] Load test with 50+ users to trigger scaling
+- [x] Verify GPU 2 allocation for second replica
 
-#### Phase 4.5.4: Gateway Autoscaling ⬜
-- [ ] Create HPA (`k8s/autoscaling/gateway-hpa.yaml`)
-- [ ] Scaling triggers:
-  - Primary: `active_streams > 10` per pod
+#### Phase 4.5.4: Gateway Autoscaling ✅
+- [x] Create HPA (`k8s/autoscaling/gateway-hpa.yaml`)
+- [x] Scaling triggers:
+  - Primary: `voice_gateway_active_streams > 10` per pod
   - Fallback: `cpu > 70%`
-- [ ] Replica bounds: min=1, max=5
-- [ ] Load test to verify scaling behavior
+- [x] Replica bounds: min=1, max=5
+- [x] Load test to verify scaling behavior
 
-#### Phase 4.5.5: Validation & Documentation ⬜
-- [ ] Tune thresholds based on load test results
-- [ ] Add Grafana dashboard panels for autoscaling
-- [ ] Update Helm chart with HPA resources
-- [ ] Document scaling behavior in runbook
+#### Phase 4.5.5: Validation & Documentation ✅
+- [x] Tune thresholds based on load test results
+- [x] Add Grafana dashboard panels for autoscaling
+- [x] Automated setup script (`scripts/setup_autoscaling.sh`)
+- [x] Document scaling behavior in HPA_DESIGN_ANALYSIS.md
 
 ---
 
@@ -328,7 +328,7 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 | 0.3.0 | 2025-12-25 | Observability (Prometheus, Grafana, DCGM) |
 | 0.4.0 | 2025-12-25 | Load testing framework, benchmarks |
 | 0.4.5 | 2025-12-29 | Breakpoint & GPU saturation testing |
-| 0.5.0 | TBD | HPA with Custom Metrics (Prometheus Adapter) |
+| 0.5.0 | 2025-12-30 | HPA with Custom Metrics (Prometheus Adapter) |
 | 0.6.0 | TBD | Testing expansion (endurance, isolation) |
 | 1.0.0 | TBD | Production release |
 

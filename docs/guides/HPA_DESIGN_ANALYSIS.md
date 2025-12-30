@@ -255,47 +255,51 @@ spec:
   maxReplicas: 2  # Limited by GPU availability
   
   metrics:
-    # PRIMARY: Queue depth - scale when requests are waiting
-    # This is the BEST signal for LLM autoscaling (proactive)
-    - type: External
-      external:
+    # PRIMARY: GPU Utilization (from DCGM Exporter)
+    # Pattern from k8s-gpu-monitoring-lab - scales when GPU is busy
+    - type: Pods
+      pods:
         metric:
-          name: nim_requests_waiting
+          name: dcgm_gpu_utilization
         target:
-          type: Value
-          value: "1"  # Scale up if ANY requests waiting
+          type: AverageValue
+          averageValue: "50"  # Scale when GPU util > 50%
     
-    # SECONDARY: GPU utilization - for sustained load
-    - type: External
-      external:
+    # SECONDARY: Queue depth (from NIM metrics)
+    # Proactive scaling - scales when requests are waiting
+    - type: Pods
+      pods:
         metric:
-          name: nim_gpu_utilization
+          name: num_requests_waiting
         target:
-          type: Value
-          value: "70"  # Scale up if GPU > 70%
+          type: AverageValue
+          averageValue: "1"  # Scale up if ANY requests waiting
   
   behavior:
+    # Scale UP behavior - be responsive
     scaleUp:
-      stabilizationWindowSeconds: 60
+      stabilizationWindowSeconds: 60   # 1 min stabilization
       policies:
         - type: Pods
           value: 1
-          periodSeconds: 120  # Max 1 pod every 2 min
+          periodSeconds: 60            # Max 1 pod every 1 min
+    
+    # Scale DOWN behavior - be conservative (LLM slow to start)
     scaleDown:
-      stabilizationWindowSeconds: 600  # 10 min (LLM slow to start)
+      stabilizationWindowSeconds: 300  # 5 min stabilization
       policies:
-        - type: Pods
-          value: 1
-          periodSeconds: 300  # Max 1 pod down every 5 min
+        - type: Percent
+          value: 50
+          periodSeconds: 60
 ```
 
 | Setting | Value | Rationale |
 |---------|-------|-----------|
 | minReplicas | 1 | Always-on for low latency |
 | maxReplicas | 2 | Limited by GPU availability (GPU 0 + GPU 2) |
-| Primary metric | `nim_requests_waiting > 1` | Proactive - scales BEFORE latency degrades |
-| Secondary metric | GPU > 70% | Catch sustained load even if queue clears quickly |
-| Scale-down window | 600s | LLM takes ~3-5 min to start |
+| Primary metric | `dcgm_gpu_utilization > 50%` | Scales based on actual GPU load |
+| Secondary metric | `num_requests_waiting > 1` | Proactive - scales when queue builds |
+| Scale-down window | 300s | 5 min stabilization before scale-down |
 
 ### Voice Gateway HPA
 
@@ -311,17 +315,17 @@ spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: voice-gateway
+    name: voice-gateway-gateway
   
   minReplicas: 1
   maxReplicas: 5
   
   metrics:
-    # PRIMARY: Active streams
-    - type: External
-      external:
+    # PRIMARY: Active streams (using raw metric from voice-gateway)
+    - type: Pods
+      pods:
         metric:
-          name: gateway_active_streams
+          name: voice_gateway_active_streams
         target:
           type: AverageValue
           averageValue: "10"  # ~10 streams per replica
@@ -353,7 +357,7 @@ spec:
 |---------|-------|-----------|
 | minReplicas | 1 | Cost-effective baseline |
 | maxReplicas | 5 | Handle traffic spikes |
-| Primary metric | `active_streams > 10` per pod | Direct load indicator |
+| Primary metric | `voice_gateway_active_streams > 10` per pod | Direct load indicator |
 | Fallback metric | CPU > 70% | In case streams metric unavailable |
 | Scale-up window | 30s | Fast response to load |
 | Scale-down window | 300s | Prevent flapping |
@@ -369,16 +373,16 @@ spec:
 │                                                                  │
 │  LLM NIM Scaling:                                                │
 │  ┌────────────────────────────────────────────────────────────┐ │
-│  │ IF num_requests_waiting > 0 (queue building) → SCALE UP    │ │
-│  │ OR IF gpu_utilization > 70% (sustained load) → SCALE UP    │ │
+│  │ IF dcgm_gpu_utilization > 50% (GPU busy)   → SCALE UP      │ │
+│  │ OR IF num_requests_waiting > 1 (queue building) → SCALE UP │ │
 │  │                                                            │ │
-│  │ THEN wait 10 min stable before scaling DOWN                │ │
+│  │ THEN wait 5 min stable before scaling DOWN                 │ │
 │  └────────────────────────────────────────────────────────────┘ │
 │                                                                  │
 │  Gateway Scaling:                                                │
 │  ┌────────────────────────────────────────────────────────────┐ │
-│  │ IF active_streams > 10 per pod → SCALE UP                  │ │
-│  │ OR IF cpu_utilization > 70%    → SCALE UP                  │ │
+│  │ IF voice_gateway_active_streams > 10 per pod → SCALE UP    │ │
+│  │ OR IF cpu_utilization > 70%                  → SCALE UP    │ │
 │  │                                                            │ │
 │  │ THEN wait 5 min stable before scaling DOWN                 │ │
 │  └────────────────────────────────────────────────────────────┘ │
@@ -392,7 +396,7 @@ spec:
 
 | Component | Deployment | Owner | HPA Controller |
 |-----------|------------|-------|----------------|
-| Voice Gateway | `voice-gateway` | Helm | K8s HPA (custom metrics) |
+| Voice Gateway | `voice-gateway-gateway` | Helm | K8s HPA (custom metrics) |
 | LLM NIM | `meta-llama3-8b-instruct` | NIM Operator | K8s HPA (custom metrics) |
 | ASR/TTS | `riva-api` | Helm | Fixed replicas |
 
@@ -402,6 +406,16 @@ spec:
 
 ## Implementation Checklist
 
+**Automated Setup (Recommended):**
+```bash
+# Run the setup script to deploy all autoscaling infrastructure
+./scripts/setup_autoscaling.sh
+
+# Verify HPAs
+kubectl get hpa -n voice-workflow
+```
+
+**Manual Setup:**
 ```bash
 # 1. Create ServiceMonitor for NIM metrics
 kubectl apply -f k8s/observability/nim-servicemonitor.yaml
@@ -418,7 +432,7 @@ helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapte
     -f k8s/observability/prometheus-adapter-values.yaml
 
 # 5. Verify custom metrics API (wait ~30s for adapter)
-kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1 | jq '.resources[].name' | grep nim
+kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1 | jq '.resources[].name'
 
 # 6. Apply HPAs
 kubectl apply -f k8s/autoscaling/nim-hpa.yaml
@@ -428,9 +442,9 @@ kubectl apply -f k8s/autoscaling/gateway-hpa.yaml
 kubectl get hpa -n voice-workflow
 
 # Expected output:
-# NAME                 REFERENCE                           TARGETS   MINPODS   MAXPODS
-# nim-llm-hpa          Deployment/meta-llama3-8b-instruct  0/1       1         2
-# voice-gateway-hpa    Deployment/voice-gateway            2/10      1         5
+# NAME                 REFERENCE                            TARGETS   MINPODS   MAXPODS
+# nim-llm-hpa          Deployment/meta-llama3-8b-instruct   0/50      1         2
+# voice-gateway-hpa    Deployment/voice-gateway-gateway     2/10      1         5
 ```
 
 ---

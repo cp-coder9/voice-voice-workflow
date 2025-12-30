@@ -2,37 +2,91 @@
 # Install with: helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
 #               --namespace prometheus -f k8s/observability/prometheus-adapter-values.yaml
 # See docs/guides/HPA_DESIGN_ANALYSIS.md for full details
+#
+# Pattern from k8s-gpu-monitoring-lab notebooks:
+# - Uses DCGM GPU metrics for utilization-based scaling
+# - Uses NIM metrics for queue-based scaling
 
 prometheus:
   url: http://kube-prometheus-stack-prometheus.prometheus.svc.cluster.local
   port: 9090
 
 rules:
+  default: false  # Disable default rules to avoid conflicts
   custom:
-    # NIM queue depth (PRIMARY for LLM scaling)
-    - seriesQuery: 'nim:requests_waiting:total'
+    # =================================================================
+    # GPU Utilization Metrics (from DCGM Exporter)
+    # Pattern from k8s-gpu-monitoring-lab/04_Autoscaling_HPA.ipynb
+    # =================================================================
+    
+    # DCGM GPU utilization per pod (primary metric for GPU-based scaling)
+    - seriesQuery: 'DCGM_FI_DEV_GPU_UTIL{namespace!="",pod!=""}'
       resources:
         overrides:
           namespace: {resource: "namespace"}
+          pod: {resource: "pod"}
       name:
-        as: "nim_requests_waiting"
-      metricsQuery: '<<.Series>>'
+        matches: "^(.*)$"
+        as: "dcgm_gpu_utilization"
+      metricsQuery: 'avg(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'
     
-    # NIM GPU utilization (SECONDARY for LLM scaling)
+    # Recording rule: nim:gpu_utilization:avg (from PrometheusRule)
     - seriesQuery: 'nim:gpu_utilization:avg'
       resources:
-        overrides:
-          namespace: {resource: "namespace"}
+        template: "<<.Resource>>"
       name:
-        as: "nim_gpu_utilization"
+        matches: "^(.*)$"
+        as: "nim_gpu_utilization_avg"
       metricsQuery: '<<.Series>>'
     
-    # Gateway active streams
-    - seriesQuery: 'gateway:active_streams:total'
+    # =================================================================
+    # NIM Application Metrics
+    # =================================================================
+    
+    # NIM queue depth - raw metric from NIM pods (proactive scaling)
+    - seriesQuery: 'num_requests_waiting{namespace!="",pod!=""}'
       resources:
         overrides:
           namespace: {resource: "namespace"}
+          pod: {resource: "pod"}
       name:
-        as: "gateway_active_streams"
-      metricsQuery: '<<.Series>>'
-
+        matches: "^(.*)$"
+        as: "num_requests_waiting"
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'
+    
+    # NIM running requests
+    - seriesQuery: 'num_requests_running{namespace!="",pod!=""}'
+      resources:
+        overrides:
+          namespace: {resource: "namespace"}
+          pod: {resource: "pod"}
+      name:
+        matches: "^(.*)$"
+        as: "num_requests_running"
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'
+    
+    # NIM KV Cache utilization (from recording rule)
+    - seriesQuery: 'gpu_cache_usage_perc{namespace!="",pod!=""}'
+      resources:
+        overrides:
+          namespace: {resource: "namespace"}
+          pod: {resource: "pod"}
+      name:
+        matches: "^(.*)$"
+        as: "nim_kv_cache_percent"
+      metricsQuery: '(avg(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>) * 100)'
+    
+    # =================================================================
+    # Gateway Metrics
+    # =================================================================
+    
+    # Gateway active streams
+    - seriesQuery: 'voice_gateway_active_streams{namespace!="",pod!=""}'
+      resources:
+        overrides:
+          namespace: {resource: "namespace"}
+          pod: {resource: "pod"}
+      name:
+        matches: "^(.*)$"
+        as: "voice_gateway_active_streams"
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'

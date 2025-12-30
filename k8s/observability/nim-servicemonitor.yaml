@@ -17,7 +17,7 @@ spec:
     matchNames:
       - voice-workflow
   endpoints:
-    - port: service-port
+    - port: api
       path: /v1/metrics
       interval: 15s
 

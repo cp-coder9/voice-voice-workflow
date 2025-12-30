@@ -1,11 +1,16 @@
 # NIM LLM Horizontal Pod Autoscaler
 # Uses custom metrics via Prometheus Adapter
-# See docs/guides/HPA_DESIGN_ANALYSIS.md for full details
+# Pattern from: k8s-gpu-monitoring-lab/04_Autoscaling_HPA.ipynb
 #
 # Prerequisites:
-#   1. Prometheus Adapter installed with custom rules
-#   2. Recording rules applied (prometheus-rules.yaml)
-#   3. Custom metrics API available: kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1
+#   1. Prometheus Adapter installed with prometheus-adapter-values.yaml
+#   2. NIM ServiceMonitor applied (scraping /v1/metrics)
+#   3. DCGM Exporter running (via GPU Operator)
+#   4. Custom metrics API available: kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1
+#
+# Verify metrics:
+#   kubectl get --raw "/apis/custom.metrics.k8s.io/v1beta1/namespaces/voice-workflow/pods/*/dcgm_gpu_utilization"
+#   kubectl get --raw "/apis/custom.metrics.k8s.io/v1beta1/namespaces/voice-workflow/pods/*/num_requests_waiting"
 
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -19,39 +24,42 @@ spec:
     name: meta-llama3-8b-instruct
   
   minReplicas: 1
-  maxReplicas: 2  # Limited by GPU availability (GPU 0 + GPU 2)
+  maxReplicas: 2  # Limited by GPU availability
   
   metrics:
-    # PRIMARY: Queue depth - scale when requests are waiting
-    # This is the BEST signal for LLM autoscaling (proactive)
-    - type: External
-      external:
+    # PRIMARY: GPU Utilization (from DCGM Exporter)
+    # Pattern from k8s-gpu-monitoring-lab - scales when GPU is busy
+    - type: Pods
+      pods:
         metric:
-          name: nim_requests_waiting
+          name: dcgm_gpu_utilization
         target:
-          type: Value
-          value: "1"  # Scale up if ANY requests waiting
+          type: AverageValue
+          averageValue: "50"  # Scale when GPU util > 50%
     
-    # SECONDARY: GPU utilization - for sustained load
-    - type: External
-      external:
+    # SECONDARY: Queue depth (from NIM metrics)
+    # Proactive scaling - scales when requests are waiting
+    - type: Pods
+      pods:
         metric:
-          name: nim_gpu_utilization
+          name: num_requests_waiting
         target:
-          type: Value
-          value: "70"  # Scale up if GPU > 70%
+          type: AverageValue
+          averageValue: "1"  # Scale up if ANY requests waiting
   
   behavior:
+    # Scale UP behavior - be responsive
     scaleUp:
-      stabilizationWindowSeconds: 60
+      stabilizationWindowSeconds: 60   # 1 min stabilization
       policies:
         - type: Pods
           value: 1
-          periodSeconds: 120  # Max 1 pod every 2 min
+          periodSeconds: 60            # Max 1 pod every 1 min
+    
+    # Scale DOWN behavior - be conservative (LLM slow to start)
     scaleDown:
-      stabilizationWindowSeconds: 600  # 10 min (LLM slow to start)
+      stabilizationWindowSeconds: 300  # 5 min stabilization (from notebook)
       policies:
-        - type: Pods
-          value: 1
-          periodSeconds: 300  # Max 1 pod down every 5 min
-
+        - type: Percent
+          value: 50
+          periodSeconds: 60

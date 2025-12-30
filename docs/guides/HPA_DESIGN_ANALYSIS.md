@@ -503,6 +503,143 @@ kubectl get hpa -n voice-workflow -w
 
 ---
 
+## Load Test Benchmark Results (December 2025)
+
+### Test Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| Hardware | 3x NVIDIA A100 80GB GPUs |
+| LLM | LLaMA 3.1 8B (NIM) |
+| HPA Config | LLM: 1-2 pods, Gateway: 1-5 pods |
+| Test Audio | 3 WAV files, 4.7-5.5s each, 16kHz |
+
+### HPA Cold Start vs Pre-Warmed Performance
+
+| Scenario | Start State | Throughput | P50 | P95 | P99 | Success Rate |
+|----------|-------------|------------|-----|-----|-----|--------------|
+| **Baseline (1 user)** | 1 LLM, 1 GW | 0.33 req/s | 233ms | 532ms | 532ms | 100% |
+| **Light (5 users)** | 1→2 LLM, 1→3 GW | 1.46 req/s | 245ms | 545ms | 567ms | 100% |
+| **Medium (20 users)** | 2 LLM, 5 GW | 6.38 req/s | 376ms | 799ms | 989ms | 100% |
+| **Heavy (50 users) - Cold** | 1→2 LLM, 1→5 GW | 10.42 req/s | 1,422ms | 1,959ms | 2,181ms | 100% |
+| **Heavy (50 users) - Pre-warmed** | 2 LLM, 5 GW ready | 10.43 req/s | 1,438ms | 1,950ms | 2,167ms | 100% |
+
+### Scaling Events Observed (Heavy Load Test)
+
+```
+Timeline:
+┌─────────────────────────────────────────────────────────────────────┐
+│ 0:00   Load starts (1 LLM pod, 1 Gateway pod)                       │
+│ 0:15   GPU hits 99%, streams at 21/pod, CPU at 660%                 │
+│ 1:00   HPA triggers scale-up                                         │
+│        • LLM: 1 → 2 pods (new pod starts loading model)             │
+│        • Gateway: 1 → 3 pods                                         │
+│ 2:00   Gateway: 3 → 5 pods (max reached)                            │
+│ 3:30   2nd LLM pod READY (model loaded, ~3 min startup)             │
+│        • GPU util drops from 99% → 50% (load distributed)           │
+│        • Queue depth drops significantly                             │
+│ 6:00   Load test ends, metrics drop to 0                            │
+│ 11:00+ Pods scale down after stabilization window                   │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### Key Observations
+
+#### 1. HPA Does NOT Improve Peak Performance
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│  IMPORTANT: Cold Start vs Pre-Warmed performance is IDENTICAL       │
+│                                                                      │
+│  Heavy (Cold Start):    10.42 req/s, P50: 1,422ms                   │
+│  Heavy (Pre-Warmed):    10.43 req/s, P50: 1,438ms                   │
+│                                                                      │
+│  Why? Same max capacity (2 LLM pods) = Same performance ceiling     │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+**Reason**: HPA scales to `maxReplicas` (2 LLM, 5 Gateway). Whether you start there or scale up to it, the maximum throughput is determined by:
+- **LLM is the bottleneck**: 2 GPUs can process ~10-11 req/s regardless of gateway count
+- **Gateway scales faster but doesn't help**: Adding more gateway pods beyond 2-3 provides no benefit when LLM is saturated
+
+#### 2. Cold Start Penalty (LLM Model Loading)
+
+| Component | Startup Time | Impact |
+|-----------|--------------|--------|
+| Gateway pod | ~5 seconds | Minimal - fast to scale |
+| LLM pod | **3-5 minutes** | Significant - model must load into GPU memory |
+
+During the 3-5 minute LLM startup window:
+- Existing LLM pod handles all traffic (GPU at 99%)
+- Queue builds up (15+ requests waiting)
+- Latency temporarily elevated (2-3 seconds)
+
+#### 3. What HPA Actually Provides
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│  HPA VALUE PROPOSITION:                                              │
+│                                                                      │
+│  ✅ COST SAVINGS (Primary Benefit)                                   │
+│     • Fixed 2 LLM + 5 GW: ~$156/day                                 │
+│     • HPA (scales down during idle): ~$81/day                       │
+│     • Savings: ~48% ($75/day, $27,375/year)                         │
+│                                                                      │
+│  ✅ RELIABILITY (Secondary Benefit)                                  │
+│     • Prevents failures when load exceeds single-pod capacity       │
+│     • 100% success rate even under heavy load (vs errors without)   │
+│                                                                      │
+│  ❌ NOT FOR PERFORMANCE IMPROVEMENT                                  │
+│     • Same max capacity = same peak performance                     │
+│     • Latency doesn't improve beyond what max pods can achieve      │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### How to Actually Improve Latency
+
+If latency improvement is the goal, consider these alternatives:
+
+| Approach | Impact | Trade-off |
+|----------|--------|-----------|
+| **More GPUs** (maxReplicas: 3) | +50% throughput, -30% latency | Higher cost |
+| **Faster GPU** (H100 vs A100) | 2x throughput | 2x cost per GPU |
+| **Smaller model** (3B vs 8B) | 3x faster inference | Lower accuracy |
+| **Shorter prompts** (max_tokens: 100) | -70% latency | Shorter responses |
+| **Predictive scaling** (KEDA cron) | Eliminate cold start | Requires traffic patterns |
+
+### Predictive Scaling Example
+
+To eliminate cold start penalty for predictable traffic:
+
+```yaml
+# Scale up BEFORE business hours
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: nim-predictive-scaler
+spec:
+  scaleTargetRef:
+    name: meta-llama3-8b-instruct
+  triggers:
+  - type: cron
+    metadata:
+      timezone: America/Los_Angeles
+      start: 0 7 * * 1-5    # 7 AM weekdays (1 hour before peak)
+      end: 0 19 * * 1-5     # 7 PM weekdays
+      desiredReplicas: "2"  # Pre-warm 2nd LLM pod
+```
+
+### Summary: When to Use HPA vs Fixed Replicas
+
+| Scenario | Recommendation | Rationale |
+|----------|---------------|-----------|
+| Variable traffic (typical) | **HPA** | Cost savings during idle |
+| Consistent high traffic | Fixed at max | Avoid cold start penalty |
+| Predictable patterns | HPA + KEDA cron | Best of both worlds |
+| Latency-critical SLA | Fixed at max + faster GPU | Eliminate all variability |
+
+---
+
 ## References
 
 - [Kubernetes HPA Documentation](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)

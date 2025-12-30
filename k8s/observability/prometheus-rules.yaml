@@ -1,6 +1,6 @@
 # Prometheus Recording Rules for Autoscaling
+# Pattern from: k8s-gpu-monitoring-lab/03_Prometheus_Deep_Dive.ipynb
 # These rules pre-compute metrics used by HPA via Prometheus Adapter
-# See docs/guides/HPA_DESIGN_ANALYSIS.md for full details
 
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -11,20 +11,41 @@ metadata:
     release: kube-prometheus-stack
 spec:
   groups:
+    # =================================================================
+    # GPU Recording Rules (from k8s-gpu-monitoring-lab pattern)
+    # =================================================================
+    - name: gpu.rules
+      interval: 15s
+      rules:
+        # Average GPU utilization across all GPUs
+        - record: gpu:utilization:avg
+          expr: avg(DCGM_FI_DEV_GPU_UTIL)
+        
+        # GPU utilization by pod (for HPA - matches notebook pattern)
+        - record: nim:gpu_utilization:by_pod
+          expr: avg by (pod) (DCGM_FI_DEV_GPU_UTIL{pod=~"meta-llama.*"})
+        
+        # GPU memory in GB (easier to read)
+        - record: gpu:memory_used_gb:by_gpu
+          expr: DCGM_FI_DEV_FB_USED / 1024 / 1024 / 1024
+    
+    # =================================================================
+    # NIM Autoscaling Rules
+    # =================================================================
     - name: nim.autoscaling
       interval: 15s
       rules:
-        # Queue depth - PRIMARY scaling signal for LLM
+        # GPU utilization for NIM pods (PRIMARY signal for GPU-based scaling)
+        - record: nim:gpu_utilization:avg
+          expr: avg(DCGM_FI_DEV_GPU_UTIL{namespace="voice-workflow"}) or vector(0)
+        
+        # Queue depth (SECONDARY signal - proactive scaling)
         - record: nim:requests_waiting:total
           expr: sum(num_requests_waiting{model_name="meta/llama-3.1-8b-instruct"}) or vector(0)
         
         # Running requests - load indicator
         - record: nim:requests_running:total
           expr: sum(num_requests_running{model_name="meta/llama-3.1-8b-instruct"}) or vector(0)
-        
-        # GPU utilization for NIM pods - SECONDARY signal
-        - record: nim:gpu_utilization:avg
-          expr: avg(DCGM_FI_DEV_GPU_UTIL{namespace="voice-workflow"}) or vector(0)
         
         # KV Cache saturation (for monitoring/alerts)
         - record: nim:kv_cache_percent
@@ -34,6 +55,9 @@ spec:
         - record: nim:ttft_p95_ms
           expr: histogram_quantile(0.95, sum(rate(time_to_first_token_seconds_bucket[5m])) by (le)) * 1000
     
+    # =================================================================
+    # Gateway Autoscaling Rules
+    # =================================================================
     - name: gateway.autoscaling
       interval: 15s
       rules:

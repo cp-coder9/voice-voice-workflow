@@ -156,7 +156,7 @@
 
 ## Completed Phase
 
-### Phase 5: Observability ✅ (2025-12-25)
+### Phase 5: Observability ✅ (2025-12-25, updated 2025-12-30)
 
 - [x] Prometheus Metrics
   - ASR latency histogram (`voice_gateway_asr_latency_seconds`)
@@ -172,6 +172,17 @@
   - Custom Voice Gateway dashboard
   - Latency breakdown panels (ASR/LLM/TTS)
   - Load Testing section (users, throughput, latency distribution)
+  - **Token Usage & Optimization section** (added 2025-12-30)
+    - Completion tokens distribution (P50/P95/P99 vs max_tokens)
+    - Prompt tokens per request
+    - Token throughput (tokens/sec)
+    - KV Cache usage correlation
+    - max_tokens utilization percentage
+- [x] Token Optimization Recording Rules
+  - `nim:tokens_per_second:rate` - Token throughput
+  - `nim:completion_tokens:p50/p99` - For tuning max_tokens
+  - `nim:prompt_tokens:p50` - System prompt optimization
+  - `nim:max_tokens_utilization:percent` - Right-sizing indicator
 - [x] Load Testing Framework
   - Custom Python async framework (asyncio + gRPC)
   - Predefined scenarios (baseline, light, medium, heavy, spike, endurance)
@@ -329,6 +340,7 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 | 0.4.0 | 2025-12-25 | Load testing framework, benchmarks |
 | 0.4.5 | 2025-12-29 | Breakpoint & GPU saturation testing |
 | 0.5.0 | 2025-12-30 | HPA with Custom Metrics (Prometheus Adapter) |
+| 0.5.1 | 2025-12-30 | Token Usage & Optimization dashboard, recording rules |
 | 0.6.0 | TBD | Testing expansion (endurance, isolation) |
 | 1.0.0 | TBD | Production release |
 

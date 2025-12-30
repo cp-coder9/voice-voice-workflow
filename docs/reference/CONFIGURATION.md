@@ -37,6 +37,32 @@ You are an intelligent voice assistant powered by Llama 3.1...
 - Provide detail when asked
 ```
 
+#### Token Optimization Guide
+
+The `LLM_MAX_TOKENS` setting significantly impacts performance. Use the Grafana dashboard's **"Token Usage & Optimization"** section to tune this value.
+
+**How to optimize `max_tokens`:**
+
+1. Monitor the **"Completion Tokens Distribution"** panel in Grafana
+2. Note the **P99 completion tokens** value
+3. Set `max_tokens` to ~1.5x the P99 value
+
+| If P99 Completion Tokens | Recommended max_tokens | Performance Impact |
+|--------------------------|------------------------|---------------------|
+| < 100 | 128-256 | Fastest for short responses |
+| 100-300 | 512 | Good for voice assistants |
+| 300-800 | 1024 | Balanced |
+| > 800 | 2048 (default) | Needed for detailed explanations |
+
+**Why lower is better:**
+- Faster response termination (GPU checks less often)
+- Lower KV cache memory usage
+- Prevents runaway long responses
+
+**When to keep high:**
+- Users frequently ask for detailed explanations
+- Complex multi-turn conversations
+
 ### TTS Configuration
 
 | Key | Default | Description |

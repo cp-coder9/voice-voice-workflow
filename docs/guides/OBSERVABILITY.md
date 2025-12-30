@@ -112,7 +112,9 @@ Riva exposes Triton metrics automatically:
 
 ### NIM LLM Metrics (port 8000/v1/metrics)
 
-NIM exposes application-level metrics critical for autoscaling:
+NIM exposes application-level metrics critical for autoscaling and optimization:
+
+#### Autoscaling Metrics
 
 | Metric | Description | Autoscaling Use |
 |--------|-------------|-----------------|
@@ -120,6 +122,15 @@ NIM exposes application-level metrics critical for autoscaling:
 | `num_requests_running` | Active requests | Load indicator |
 | `gpu_cache_usage_perc` | KV Cache usage | Memory pressure |
 | `time_to_first_token_seconds` | TTFT histogram | Latency SLA |
+
+#### Token Metrics (for max_tokens optimization)
+
+| Metric | Type | Description | Optimization Use |
+|--------|------|-------------|------------------|
+| `generation_tokens_total` | Counter | Total completion tokens generated | Throughput tracking |
+| `prompt_tokens_total` | Counter | Total prompt tokens processed | System prompt overhead |
+| `request_generation_tokens` | Histogram | Completion tokens per request | **Tune max_tokens** |
+| `request_prompt_tokens` | Histogram | Prompt tokens per request | Prompt optimization |
 
 See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for autoscaling implementation.
 
@@ -414,6 +425,149 @@ kubectl get --raw "/apis/custom.metrics.k8s.io/v1beta1/namespaces/voice-workflow
 ```
 
 See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for full autoscaling implementation.
+
+---
+
+## Token Usage & Optimization Metrics
+
+The dashboard includes a comprehensive **"🪙 Token Usage & Optimization"** section to help tune `max_tokens` and monitor LLM token efficiency.
+
+### Why Token Metrics Matter
+
+| Issue | Impact | What to Monitor |
+|-------|--------|-----------------|
+| `max_tokens` too high | Slower responses, wasted GPU memory | P99 completion tokens vs limit |
+| System prompt too long | Slow TTFT, high prompt token cost | Avg prompt tokens |
+| Low throughput | GPU bottleneck | Tokens/second |
+| KV Cache pressure | OOM errors, slowdowns | Cache utilization % |
+
+### Token Metrics Panels
+
+The dashboard includes these panels for token optimization:
+
+#### Overview Stats Row
+
+| Panel | Metric | Description |
+|-------|--------|-------------|
+| **Avg Completion Tokens** | P50 of `request_generation_tokens` | Typical response length |
+| **Avg Prompt Tokens** | P50 of `request_prompt_tokens` | System prompt + user input overhead |
+| **Tokens/sec** | Rate of `generation_tokens_total` | Token generation throughput |
+| **max_tokens Utilization %** | (P50 tokens / 2048) × 100 | How much of max_tokens limit is used |
+| **Max Tokens (P99)** | P99 of completion tokens | Actual maximum needed |
+| **Tokens (1h total)** | Sum of all tokens | For cost/capacity tracking |
+
+#### Time Series Charts
+
+| Panel | Purpose | Key Insight |
+|-------|---------|-------------|
+| **Completion Tokens Distribution** | Shows P50/P95/P99 vs max_tokens (2048) | If P99 << 2048, lower max_tokens |
+| **Token Throughput** | Prompt vs Completion tokens/sec over time | Identify bottlenecks |
+| **Prompt Tokens per Request** | Track system prompt overhead | Large prompts = slow TTFT |
+| **KV Cache Usage** | Memory pressure indicator | High cache = risk of OOM |
+| **Token Usage Over Time (Stacked)** | Cumulative prompt + completion | Capacity planning |
+
+### Token Recording Rules
+
+These pre-computed metrics are defined in `k8s/observability/prometheus-rules.yaml`:
+
+```yaml
+# Token optimization recording rules
+- name: token.optimization
+  interval: 30s
+  rules:
+    - record: nim:tokens_per_second:rate      # Token throughput
+    - record: nim:completion_tokens:p50       # Avg completion tokens
+    - record: nim:completion_tokens:p99       # Max completion tokens (for tuning)
+    - record: nim:prompt_tokens:p50           # Avg prompt tokens
+    - record: nim:max_tokens_utilization:percent  # % of max_tokens used
+    - record: nim:tokens_total:1h             # Hourly token count
+    - record: nim:prompt_completion_ratio     # Prompt vs completion ratio
+```
+
+### Key PromQL Queries for Token Analysis
+
+```promql
+# Average completion tokens per request (tune max_tokens based on this)
+histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket{namespace="voice-workflow"}[5m])) by (le))
+
+# P99 completion tokens (your actual max - if << 2048, lower max_tokens)
+histogram_quantile(0.99, sum(rate(request_generation_tokens_bucket{namespace="voice-workflow"}[5m])) by (le))
+
+# Token throughput (tokens/sec)
+sum(rate(generation_tokens_total{namespace="voice-workflow"}[1m]))
+
+# max_tokens utilization percentage
+(histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket[5m])) by (le)) / 2048) * 100
+
+# Prompt to completion ratio (high = verbose prompts)
+sum(rate(prompt_tokens_total[5m])) / sum(rate(generation_tokens_total[5m]))
+```
+
+### Token Optimization Recommendations
+
+#### 1. Tune `max_tokens` Based on Observed Usage
+
+Current default: `2048` tokens (in `values.yaml`)
+
+| If P99 Completion Tokens | Recommended max_tokens | Benefit |
+|--------------------------|------------------------|---------|
+| < 200 | 256 | 8x faster termination check |
+| < 500 | 512 | 4x faster termination check |
+| < 1000 | 1024 | 2x faster termination check |
+
+```yaml
+# In helm/voice-workflow/values.yaml
+config:
+  llm:
+    maxTokens: "512"  # Lower if P99 completion tokens < 500
+```
+
+#### 2. Optimize System Prompt
+
+Large system prompts increase TTFT. For voice applications:
+
+| Prompt Size | TTFT Impact | Recommendation |
+|-------------|-------------|----------------|
+| < 200 tokens | Minimal | ✅ Ideal for voice |
+| 200-500 tokens | +100-200ms | ⚠️ Consider trimming |
+| > 500 tokens | +300ms+ | ❌ Too verbose for voice |
+
+#### 3. Monitor Token Efficiency Ratio
+
+```promql
+# Prompt to completion ratio (lower is better for voice)
+sum(rate(prompt_tokens_total[5m])) / sum(rate(generation_tokens_total[5m]))
+```
+
+| Ratio | Meaning | Action |
+|-------|---------|--------|
+| < 1.0 | Generating more than prompting | ✅ Good |
+| 1.0-2.0 | Equal prompt/completion | ⚠️ Check system prompt |
+| > 2.0 | Prompt-heavy | ❌ Trim system prompt |
+
+#### 4. Token-Based Alerts (Optional)
+
+Add to `prometheus-rules.yaml`:
+
+```yaml
+- alert: HighPromptTokenUsage
+  expr: nim:prompt_tokens:p50 > 400
+  for: 5m
+  annotations:
+    summary: "System prompt may be too verbose"
+
+- alert: LowTokenThroughput
+  expr: nim:tokens_per_second:rate < 50
+  for: 5m
+  annotations:
+    summary: "Token generation throughput is low (GPU bottleneck?)"
+
+- alert: HighMaxTokensWaste
+  expr: nim:max_tokens_utilization:percent < 10
+  for: 30m
+  annotations:
+    summary: "max_tokens (2048) is oversized - consider lowering"
+```
 
 ---
 

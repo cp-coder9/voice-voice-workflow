@@ -1,0 +1,55 @@
+# Voice Gateway Horizontal Pod Autoscaler
+# Uses custom metrics via Prometheus Adapter + CPU fallback
+# See docs/guides/HPA_DESIGN_ANALYSIS.md for full details
+#
+# Prerequisites:
+#   1. Prometheus Adapter installed with custom rules
+#   2. Recording rules applied (prometheus-rules.yaml)
+#   3. Custom metrics API available: kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1
+
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: voice-gateway-hpa
+  namespace: voice-workflow
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: voice-gateway-gateway
+  
+  minReplicas: 1
+  maxReplicas: 5
+  
+  metrics:
+    # PRIMARY: Active streams (using raw metric from voice-gateway)
+    - type: Pods
+      pods:
+        metric:
+          name: voice_gateway_active_streams
+        target:
+          type: AverageValue
+          averageValue: "10"  # ~10 streams per replica
+    
+    # FALLBACK: CPU utilization
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120
+

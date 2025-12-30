@@ -1,0 +1,47 @@
+# Prometheus Recording Rules for Autoscaling
+# These rules pre-compute metrics used by HPA via Prometheus Adapter
+# See docs/guides/HPA_DESIGN_ANALYSIS.md for full details
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: voice-workflow-autoscaling
+  namespace: prometheus
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: nim.autoscaling
+      interval: 15s
+      rules:
+        # Queue depth - PRIMARY scaling signal for LLM
+        - record: nim:requests_waiting:total
+          expr: sum(num_requests_waiting{model_name="meta/llama-3.1-8b-instruct"}) or vector(0)
+        
+        # Running requests - load indicator
+        - record: nim:requests_running:total
+          expr: sum(num_requests_running{model_name="meta/llama-3.1-8b-instruct"}) or vector(0)
+        
+        # GPU utilization for NIM pods - SECONDARY signal
+        - record: nim:gpu_utilization:avg
+          expr: avg(DCGM_FI_DEV_GPU_UTIL{namespace="voice-workflow"}) or vector(0)
+        
+        # KV Cache saturation (for monitoring/alerts)
+        - record: nim:kv_cache_percent
+          expr: (gpu_cache_usage_perc{model_name="meta/llama-3.1-8b-instruct"} * 100) or vector(0)
+        
+        # TTFT P95 in milliseconds (for SLA monitoring)
+        - record: nim:ttft_p95_ms
+          expr: histogram_quantile(0.95, sum(rate(time_to_first_token_seconds_bucket[5m])) by (le)) * 1000
+    
+    - name: gateway.autoscaling
+      interval: 15s
+      rules:
+        # Active streams - for gateway scaling
+        - record: gateway:active_streams:total
+          expr: sum(voice_gateway_active_streams) or vector(0)
+        
+        # Request rate
+        - record: gateway:requests_rate:5m
+          expr: sum(rate(voice_gateway_requests_total[5m])) or vector(0)
+

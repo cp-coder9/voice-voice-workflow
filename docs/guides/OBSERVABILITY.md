@@ -110,6 +110,19 @@ Riva exposes Triton metrics automatically:
 | `nv_inference_queue_duration_us` | Queue wait time (microseconds) |
 | `nv_gpu_utilization` | GPU utilization from Triton |
 
+### NIM LLM Metrics (port 8000/v1/metrics)
+
+NIM exposes application-level metrics critical for autoscaling:
+
+| Metric | Description | Autoscaling Use |
+|--------|-------------|-----------------|
+| `num_requests_waiting` | Requests queued | **Primary HPA trigger** |
+| `num_requests_running` | Active requests | Load indicator |
+| `gpu_cache_usage_perc` | KV Cache usage | Memory pressure |
+| `time_to_first_token_seconds` | TTFT histogram | Latency SLA |
+
+See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for autoscaling implementation.
+
 ---
 
 ## Setup Instructions
@@ -345,6 +358,62 @@ DCGM_FI_DEV_FB_USED{gpu="0"} / (DCGM_FI_DEV_FB_USED{gpu="0"} + DCGM_FI_DEV_FB_FR
 
 6. **Save Dashboard**
    - Export JSON for version control
+
+---
+
+## Autoscaling Metrics (HPA)
+
+For autoscaling, we use Prometheus Adapter to expose custom metrics to the Kubernetes HPA controller.
+
+### Recording Rules
+
+These pre-computed metrics are used by HPA (defined in `k8s/observability/prometheus-rules.yaml`):
+
+| Recording Rule | Source Metric | Purpose |
+|----------------|---------------|---------|
+| `nim:requests_waiting:total` | `num_requests_waiting` | LLM queue depth (primary scaling signal) |
+| `nim:gpu_utilization:avg` | `DCGM_FI_DEV_GPU_UTIL` | GPU utilization (secondary signal) |
+| `gateway:active_streams:total` | `voice_gateway_active_streams` | Gateway scaling |
+
+### Autoscaling Dashboard Panels
+
+Add these panels to monitor HPA behavior:
+
+**Panel: Queue Depth (LLM Scaling Trigger)**
+```promql
+nim:requests_waiting:total
+```
+- Alert threshold: > 0 sustained
+- Expected: 0 under normal load, spikes during traffic bursts
+
+**Panel: HPA Replicas**
+```promql
+# Current replicas
+kube_horizontalpodautoscaler_status_current_replicas{namespace="voice-workflow"}
+
+# Desired replicas
+kube_horizontalpodautoscaler_status_desired_replicas{namespace="voice-workflow"}
+```
+
+**Panel: Active Streams (Gateway Scaling)**
+```promql
+gateway:active_streams:total
+```
+
+### Verify Custom Metrics API
+
+```bash
+# Check Prometheus Adapter is running
+kubectl get pods -n prometheus | grep prometheus-adapter
+
+# List available custom metrics
+kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1 | jq '.resources[].name'
+
+# Query specific metric
+kubectl get --raw "/apis/custom.metrics.k8s.io/v1beta1/namespaces/voice-workflow/metrics/nim_requests_waiting" | jq
+```
+
+See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for full autoscaling implementation.
 
 ---
 

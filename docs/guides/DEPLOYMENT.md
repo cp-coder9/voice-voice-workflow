@@ -172,6 +172,45 @@ kubectl get pdb -n voice-workflow
 kubectl scale deployment/voice-gateway-gateway --replicas=2 -n voice-workflow
 ```
 
+## Optional: Autoscaling (HPA)
+
+For production deployments, enable Horizontal Pod Autoscaling using custom metrics.
+
+**Full Documentation**: See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for complete implementation details.
+
+**Quick Overview**:
+| Component | Scaling Metric | Range |
+|-----------|---------------|-------|
+| LLM NIM | `num_requests_waiting` (queue depth) | 1-2 pods |
+| Voice Gateway | `voice_gateway_active_streams` | 1-5 pods |
+
+```bash
+# Deploy all autoscaling infrastructure (recommended)
+./scripts/setup_autoscaling.sh
+
+# Or manually:
+# 1. Apply Prometheus recording rules
+kubectl apply -f k8s/observability/prometheus-rules.yaml
+
+# 2. Apply NIM ServiceMonitor
+kubectl apply -f k8s/observability/nim-servicemonitor.yaml
+
+# 3. Install Prometheus Adapter
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
+    --namespace prometheus \
+    -f k8s/observability/prometheus-adapter-values.yaml
+
+# 4. Apply HPAs
+kubectl apply -f k8s/autoscaling/nim-hpa.yaml
+kubectl apply -f k8s/autoscaling/gateway-hpa.yaml
+
+# 5. Verify
+kubectl get hpa -n voice-workflow
+```
+
+---
+
 ## Optional: Deploy Observability Stack
 
 If you don't have Prometheus and Grafana, deploy kube-prometheus-stack:

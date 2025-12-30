@@ -56,43 +56,46 @@
 
 **Goal**: Implement Kubernetes-native HPA using custom NIM metrics for proactive autoscaling.
 
-**Approach Decision**: See [HPA Design Analysis](guides/HPA_DESIGN_ANALYSIS.md) for detailed comparison of options.
+**Design Document**: See [HPA Design Analysis](guides/HPA_DESIGN_ANALYSIS.md) for full implementation details.
 
-**Selected: Prometheus Adapter + K8s HPA** (Option B)
-- Uses native K8s HPA with custom metrics from Prometheus Adapter
-- Best scaling signal: `num_requests_waiting` (queue depth) - proactive scaling
-- No operator conflicts - works alongside NIM Operator
-- Industry standard approach for custom metric autoscaling
+**Approach**: Prometheus Adapter + K8s HPA with custom metrics
+- **LLM scaling**: `num_requests_waiting` (queue depth) + GPU utilization
+- **Gateway scaling**: `voice_gateway_active_streams` + CPU fallback
+- Method validated in [k8s-gpu-monitoring-lab](../../k8s-gpu-monitoring-lab/) notebooks
 
 **Architecture**:
 ```
-                        Prometheus
-                            │
-                   metrics: num_requests_waiting,
-                           num_requests_running,
-                           request_latency
-                            │
-                            ▼
-                 ┌─────────────────────┐
-                 │  Prometheus Adapter │
-                 │  (Custom Metrics    │
-                 │   API Server)       │
-                 └──────────┬──────────┘
-                            │
-         ┌──────────────────┼──────────────────┐
-         │                  │                  │
-         ▼                  ▼                  ▼
-    ┌─────────┐       ┌─────────┐       ┌─────────┐
-    │  HPA    │       │  HPA    │       │  HPA    │
-    │Gateway  │       │  LLM    │       │ (Riva)  │
-    │ 1-5     │       │  1-2    │       │ fixed   │
-    └────┬────┘       └────┬────┘       └─────────┘
-         │                 │
-         ▼                 ▼
-    ┌─────────┐       ┌─────────┐
-    │ Gateway │──────▶│ LLM NIM │
-    │  pods   │       │GPU 0 + 2│
-    └─────────┘       └─────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│                     Custom Metrics Autoscaling                           │
+├─────────────────────────────────────────────────────────────────────────┤
+│                                                                          │
+│  ┌─────────────┐     ┌─────────────┐     ┌──────────────────┐           │
+│  │ DCGM/NIM    │────▶│ Prometheus  │────▶│ Prometheus       │           │
+│  │ Metrics     │ (1) │             │ (2) │ Adapter          │           │
+│  └─────────────┘     └─────────────┘     └────────┬─────────┘           │
+│                                                    │                     │
+│  Key Metrics:                                      │ (3) Register        │
+│  • num_requests_waiting (queue depth!)             ▼                     │
+│  • num_requests_running                   ┌──────────────────┐           │
+│  • voice_gateway_active_streams           │ Custom Metrics   │           │
+│  • gpu_cache_usage_perc                   │ API              │           │
+│                                           └────────┬─────────┘           │
+│                                                    │ (4) Query           │
+│         ┌──────────────────────────────────────────┤                     │
+│         │                                          │                     │
+│         ▼                                          ▼                     │
+│    ┌─────────┐                              ┌─────────────┐              │
+│    │  HPA    │   Scale on active_streams    │    HPA      │              │
+│    │ Gateway │   + CPU fallback             │   LLM NIM   │              │
+│    │  1-5    │                              │    1-2      │              │
+│    └────┬────┘                              └──────┬──────┘              │
+│         │                                          │                     │
+│         ▼                                          ▼                     │
+│    ┌─────────┐                              ┌─────────────┐              │
+│    │ Gateway │─────────────────────────────▶│  LLM NIM    │              │
+│    │  pods   │                              │  GPU 0 + 2  │              │
+│    └─────────┘                              └─────────────┘              │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
 **Infrastructure**: 
@@ -100,12 +103,13 @@
 - 3x NVIDIA A100 80GB GPUs on worker node
 - GPU 0: LLM primary, GPU 1: Riva ASR/TTS, GPU 2: LLM replica (available)
 
-**Best Scaling Metric for LLM (from NIM Application Metrics)**:
-| Metric | Description | Why It's Best |
-|--------|-------------|---------------|
-| `num_requests_waiting` | Queue depth | **BEST!** Proactive, scales BEFORE latency degrades |
-| `num_requests_running` | Active requests | Direct load indicator |
-| `time_to_first_token_seconds` | TTFT histogram | User experience metric |
+**Scaling Metrics**:
+| Component | Primary Metric | Threshold | Why |
+|-----------|---------------|-----------|-----|
+| LLM NIM | `num_requests_waiting` | > 0 | Proactive - scales BEFORE latency degrades |
+| LLM NIM | `nim:gpu_utilization:avg` | > 70% | Secondary - catches sustained load |
+| Gateway | `voice_gateway_active_streams` | > 10/pod | Direct load indicator |
+| Gateway | CPU utilization | > 70% | Fallback metric |
 
 **Expected Capacity**:
 | Configuration | LLM Pods | Throughput | Max Users (P95<2s) |
@@ -113,36 +117,40 @@
 | Current | 1 | ~11 req/s | 50 |
 | Scaled | 2 | ~22 req/s | 100+ |
 
-#### Phase 4.5.1: Prometheus Adapter Setup ⬜
-- [ ] Install Prometheus Adapter via Helm
-- [ ] Configure custom metrics rules for NIM metrics
-- [ ] Verify custom metrics API (`kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1`)
-- [ ] Test metric availability (`num_requests_waiting`, `num_requests_running`)
+#### Phase 4.5.1: Observability Setup ⬜
+- [ ] Create ServiceMonitor for NIM (`k8s/observability/nim-servicemonitor.yaml`)
+- [ ] Create PrometheusRules for recording rules (`k8s/observability/prometheus-rules.yaml`)
+- [ ] Verify recording rules in Prometheus UI (`nim:requests_waiting:total`, etc.)
 
-#### Phase 4.5.2: LLM Autoscaling (Primary Target) ⬜
-- [ ] Create HPA for LLM deployment targeting `num_requests_waiting`
-- [ ] Configure scaling triggers:
-  - Scale up: `num_requests_waiting > 5` (proactive - scales before latency degrades)
-  - Scale down: `num_requests_waiting < 1` AND sustained low load
-- [ ] Set replica bounds: min=1, max=2 (limited by GPU count)
-- [ ] Configure long scale-down stabilization (LLM startup ~3-5 min)
-- [ ] Load test with 50+ users to verify scaling behavior
+#### Phase 4.5.2: Prometheus Adapter ⬜
+- [ ] Install Prometheus Adapter via Helm
+- [ ] Configure adapter rules (`k8s/observability/prometheus-adapter-values.yaml`)
+- [ ] Verify custom metrics API: `kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1`
+- [ ] Test metrics: `nim_requests_waiting`, `nim_gpu_utilization`, `gateway_active_streams`
+
+#### Phase 4.5.3: LLM Autoscaling ⬜
+- [ ] Create HPA (`k8s/autoscaling/nim-hpa.yaml`)
+- [ ] Scaling triggers:
+  - Primary: `num_requests_waiting > 0` (queue building)
+  - Secondary: `gpu_utilization > 70%` (sustained load)
+- [ ] Replica bounds: min=1, max=2 (GPU availability)
+- [ ] Scale-down stabilization: 600s (LLM ~5 min startup)
+- [ ] Load test with 50+ users to trigger scaling
 - [ ] Verify GPU 2 allocation for second replica
 
-#### Phase 4.5.3: Gateway Autoscaling ⬜
-- [ ] Create HPA for Gateway deployment targeting `active_streams` or CPU
-- [ ] Configure scaling triggers:
-  - Scale up: `cpu > 70%` OR `active_streams > 30`
-  - Scale down: `cpu < 40%` AND sustained low load
-- [ ] Set replica bounds: min=1, max=5
+#### Phase 4.5.4: Gateway Autoscaling ⬜
+- [ ] Create HPA (`k8s/autoscaling/gateway-hpa.yaml`)
+- [ ] Scaling triggers:
+  - Primary: `active_streams > 10` per pod
+  - Fallback: `cpu > 70%`
+- [ ] Replica bounds: min=1, max=5
 - [ ] Load test to verify scaling behavior
 
-#### Phase 4.5.4: Fine-tuning & Documentation ⬜
-- [ ] Tune scaling thresholds based on load test results
-- [ ] Add Grafana dashboard panels for autoscaling metrics
-- [ ] Document scaling behavior and thresholds
-- [ ] Create runbook for scaling issues
+#### Phase 4.5.5: Validation & Documentation ⬜
+- [ ] Tune thresholds based on load test results
+- [ ] Add Grafana dashboard panels for autoscaling
 - [ ] Update Helm chart with HPA resources
+- [ ] Document scaling behavior in runbook
 
 ---
 
@@ -300,7 +308,7 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 
 | Feature | Priority | Notes |
 |---------|----------|-------|
-| **HPA with Custom Metrics** | 🔴 Critical | In progress - enables 2x throughput |
+| **HPA with Custom Metrics** | 🔴 Critical | In progress - Prometheus Adapter + queue-depth scaling |
 | Echo Cancellation | High | Required for speaker mode |
 | Barge-in | High | Required for natural UX |
 | Load Test Expansion | Medium | Endurance, component isolation (breakpoint done ✅) |

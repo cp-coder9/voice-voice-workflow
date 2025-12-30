@@ -131,6 +131,9 @@ gateway:
   # ---------------------------------------------------------------------------
   # Scaling
   # ---------------------------------------------------------------------------
+  # Static replica count (baseline)
+  # For autoscaling, apply HPA separately: kubectl apply -f k8s/autoscaling/gateway-hpa.yaml
+  # See docs/guides/HPA_DESIGN_ANALYSIS.md for custom metrics autoscaling
   replicas: 1                 # Number of gateway pod replicas
                               # For HA: set to 2-3 and adjust PDB accordingly
   

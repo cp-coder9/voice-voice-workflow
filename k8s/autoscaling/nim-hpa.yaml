@@ -1,0 +1,57 @@
+# NIM LLM Horizontal Pod Autoscaler
+# Uses custom metrics via Prometheus Adapter
+# See docs/guides/HPA_DESIGN_ANALYSIS.md for full details
+#
+# Prerequisites:
+#   1. Prometheus Adapter installed with custom rules
+#   2. Recording rules applied (prometheus-rules.yaml)
+#   3. Custom metrics API available: kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1
+
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nim-llm-hpa
+  namespace: voice-workflow
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: meta-llama3-8b-instruct
+  
+  minReplicas: 1
+  maxReplicas: 2  # Limited by GPU availability (GPU 0 + GPU 2)
+  
+  metrics:
+    # PRIMARY: Queue depth - scale when requests are waiting
+    # This is the BEST signal for LLM autoscaling (proactive)
+    - type: External
+      external:
+        metric:
+          name: nim_requests_waiting
+        target:
+          type: Value
+          value: "1"  # Scale up if ANY requests waiting
+    
+    # SECONDARY: GPU utilization - for sustained load
+    - type: External
+      external:
+        metric:
+          name: nim_gpu_utilization
+        target:
+          type: Value
+          value: "70"  # Scale up if GPU > 70%
+  
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120  # Max 1 pod every 2 min
+    scaleDown:
+      stabilizationWindowSeconds: 600  # 10 min (LLM slow to start)
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 300  # Max 1 pod down every 5 min
+

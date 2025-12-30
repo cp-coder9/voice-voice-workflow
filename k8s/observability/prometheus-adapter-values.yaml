@@ -1,0 +1,38 @@
+# Prometheus Adapter Helm Values
+# Install with: helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
+#               --namespace prometheus -f k8s/observability/prometheus-adapter-values.yaml
+# See docs/guides/HPA_DESIGN_ANALYSIS.md for full details
+
+prometheus:
+  url: http://kube-prometheus-stack-prometheus.prometheus.svc.cluster.local
+  port: 9090
+
+rules:
+  custom:
+    # NIM queue depth (PRIMARY for LLM scaling)
+    - seriesQuery: 'nim:requests_waiting:total'
+      resources:
+        overrides:
+          namespace: {resource: "namespace"}
+      name:
+        as: "nim_requests_waiting"
+      metricsQuery: '<<.Series>>'
+    
+    # NIM GPU utilization (SECONDARY for LLM scaling)
+    - seriesQuery: 'nim:gpu_utilization:avg'
+      resources:
+        overrides:
+          namespace: {resource: "namespace"}
+      name:
+        as: "nim_gpu_utilization"
+      metricsQuery: '<<.Series>>'
+    
+    # Gateway active streams
+    - seriesQuery: 'gateway:active_streams:total'
+      resources:
+        overrides:
+          namespace: {resource: "namespace"}
+      name:
+        as: "gateway_active_streams"
+      metricsQuery: '<<.Series>>'
+

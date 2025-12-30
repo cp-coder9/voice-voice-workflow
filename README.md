@@ -76,6 +76,7 @@ cd voice-client && uv run test_mic_client.py
 | [Development Guide](docs/guides/DEVELOPMENT.md) | Local development setup |
 | [Client Setup](docs/guides/CLIENT_SETUP.md) | Mac/mobile client configuration |
 | [Observability Guide](docs/guides/OBSERVABILITY.md) | Prometheus, Grafana, GPU metrics |
+| [HPA Design](docs/guides/HPA_DESIGN_ANALYSIS.md) | Autoscaling with custom metrics |
 | [Load Testing Guide](docs/guides/LOAD_TESTING.md) | Performance testing & benchmarks |
 | [Configuration Reference](docs/reference/CONFIGURATION.md) | All config options |
 | [Security Guide](docs/reference/SECURITY.md) | Security features & best practices |
@@ -89,10 +90,14 @@ voice-voice-workflow/
 ├── docs/                     # Documentation
 │   ├── architecture/         # Architecture diagrams
 │   ├── guides/               # How-to guides
+│   │   └── HPA_DESIGN_ANALYSIS.md  # Autoscaling design
 │   ├── reference/            # Reference documentation
 │   └── ROADMAP.md            # Project roadmap
 ├── helm/voice-workflow/      # Helm chart
-├── k8s/infra/                # K8s manifests (NIM, PVCs)
+├── k8s/
+│   ├── infra/                # NIM, PVCs, namespace
+│   ├── observability/        # ServiceMonitors, PrometheusRules
+│   └── autoscaling/          # HPA configurations
 ├── proto/                    # gRPC protocol definitions
 ├── scripts/                  # Deployment scripts
 └── services/voice-gateway/   # Gateway service source
@@ -107,6 +112,11 @@ voice-voice-workflow/
 - Prometheus metrics (ASR/LLM/TTS latency, request rates)
 - Grafana dashboards (Voice Gateway + GPU metrics)
 - Load testing framework (tested up to 50 concurrent users)
+
+🚧 **Phase 4.5 In Progress** - HPA with Custom Metrics:
+- Prometheus Adapter + queue-depth scaling for LLM
+- Custom metrics: `num_requests_waiting`, `voice_gateway_active_streams`
+- See [HPA Design](docs/guides/HPA_DESIGN_ANALYSIS.md)
 
 **Benchmark Results** (50 users): P50=1.3s, P95=1.9s, 100% success rate, 11 req/s
 

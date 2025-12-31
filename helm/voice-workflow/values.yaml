@@ -49,10 +49,12 @@ config:
     # Currently deployed: meta/llama-3.1-8b-instruct (Llama 3.1 8B Instruct)
     model: "meta/llama-3.1-8b-instruct"
     
-    temperature: "0.6"        # Controls randomness in responses
+    temperature: "0.3"        # Controls randomness in responses
                               # 0.0 = Deterministic (same input → same output)
-                              # 0.5-0.7 = Balanced (recommended for voice assistants)
+                              # 0.3 = Focused (more consistent, concise responses)
+                              # 0.5-0.7 = Balanced
                               # 1.0 = Creative (more varied, potentially inconsistent)
+                              # Lowered from 0.6 for more focused voice responses
     
     maxTokens: "512"          # Maximum length of generated response
                               # Lowered from 2048 - baseline showed P99=98 tokens

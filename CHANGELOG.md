@@ -14,6 +14,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.0] - 2025-12-31
+
+LLM parameter optimization release.
+
+### Changed
+- **max_tokens**: Reduced from 2048 to 512
+  - Baseline analysis showed P99 completion = 98 tokens
+  - 512 provides 5x headroom, reduces wasted token budget
+  - No latency degradation observed in load tests
+  
+- **temperature**: Reduced from 0.6 to 0.3
+  - More focused, consistent responses for voice use case
+  - ⚠️ Accuracy testing not in place - deployed based on expected behavior
+  - Can revert if quality issues reported
+
+### Added
+- NIM token metrics integration in Grafana dashboard
+- Token usage recording rules in Prometheus
+- Experiment documentation framework
+
+### Notes
+- KV cache memory benefits could not be quantified (GPU memory abundant)
+- Response quality/accuracy testing not implemented
+
+---
+
 ## [0.5.1] - 2025-12-30
 
 Initial tagged release. Production baseline with full E2E voice-to-voice pipeline.
@@ -51,5 +77,6 @@ Initial tagged release. Production baseline with full E2E voice-to-voice pipelin
 
 ---
 
-[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/SDcodehub/voice-voice-workflow/releases/tag/v0.5.1

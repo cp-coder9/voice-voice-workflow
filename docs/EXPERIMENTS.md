@@ -2,7 +2,19 @@
 
 Track all latency/accuracy experiments against the v0.5.1 baseline.
 
-## Baseline (v0.5.1) - Current Production State
+## Current Production Configuration (v0.6.0)
+
+| Parameter | Value | Changed From | Location |
+|-----------|-------|--------------|----------|
+| LLM Model | `meta/llama-3.1-8b-instruct` | - | `values.yaml` → `config.llm.model` |
+| max_tokens | `512` | `2048` (v0.5.1) | `values.yaml` → `config.llm.maxTokens` |
+| temperature | `0.3` | `0.6` (v0.5.1) | `values.yaml` → `config.llm.temperature` |
+| stop_sequences | None | - | Not configured |
+| System Prompt | ~600 tokens (39 lines) | - | `values.yaml` → `config.llm.systemPrompt` |
+
+---
+
+## Baseline (v0.5.1) - Original Production State
 
 ### System Configuration
 
@@ -289,9 +301,58 @@ Grafana dashboard "🪙 Token Usage & Optimization (Source: NIM Metrics)" panels
 
 ---
 
+### Experiment: Lower Temperature for Focused Responses
+
+**Date**: 2025-12-31  
+**Goal**: More consistent, focused responses for voice use case
+
+**Change**:
+| Parameter | Before | After | Rationale |
+|-----------|--------|-------|-----------|
+| temperature | 0.6 | 0.3 | Voice needs consistent, concise responses |
+
+**What Temperature Controls**:
+- Lower values (0.0-0.3): More deterministic, focused, repetitive
+- Medium values (0.4-0.7): Balanced creativity and consistency
+- Higher values (0.8-1.0): More creative, varied, potentially off-topic
+
+**Expected Benefits**:
+- More consistent response style
+- Shorter, more focused answers
+- Less rambling or off-topic content
+
+**What Could NOT Be Tested**:
+- ⚠️ **Accuracy/quality testing not in place**
+- Cannot measure response relevance or correctness
+- Cannot detect hallucination rate changes
+- User satisfaction testing not implemented
+
+**Conclusion**: ✅ **Deployed without accuracy testing**
+
+| Tested | Not Tested |
+|--------|------------|
+| System still functional | Response quality |
+| No errors | User satisfaction |
+| Latency unchanged (expected) | Hallucination rate |
+
+**Risk Mitigation**:
+- Can revert by changing `temperature: "0.6"` in `values.yaml`
+- Monitor user feedback for quality issues
+- Consider implementing accuracy testing in future
+
+---
+
 ## Completed Experiments
 
-_None yet_
+### 1. max_tokens Reduction (2025-12-31)
+- **Change**: 2048 → 512
+- **Result**: ✅ No degradation, deployed to production
+- **Version**: v0.6.0
+
+### 2. Temperature Reduction (2025-12-31)
+- **Change**: 0.6 → 0.3
+- **Result**: ✅ Deployed (accuracy not tested)
+- **Version**: v0.6.0
 
 ---
 

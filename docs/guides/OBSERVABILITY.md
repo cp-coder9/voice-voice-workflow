@@ -474,7 +474,7 @@ The dashboard includes these panels for token optimization:
 | **Avg Completion Tokens** | P50 of `request_generation_tokens` | Typical response length |
 | **Avg Prompt Tokens** | P50 of `request_prompt_tokens` | System prompt + user input overhead |
 | **Tokens/sec** | Rate of `generation_tokens_total` | Token generation throughput |
-| **max_tokens Utilization %** | (P50 tokens / 2048) × 100 | How much of max_tokens limit is used |
+| **max_tokens Utilization %** | (P50 tokens / 512) × 100 | How much of max_tokens limit is used |
 | **Max Tokens (P99)** | P99 of completion tokens | Actual maximum needed |
 | **Tokens (1h total)** | Sum of all tokens | For cost/capacity tracking |
 
@@ -482,7 +482,7 @@ The dashboard includes these panels for token optimization:
 
 | Panel | Purpose | Key Insight |
 |-------|---------|-------------|
-| **Completion Tokens Distribution** | Shows P50/P95/P99 vs max_tokens (2048) | If P99 << 2048, lower max_tokens |
+| **Completion Tokens Distribution** | Shows P50/P95/P99 vs max_tokens (512) | If P99 << 512, can lower further |
 | **Token Throughput** | Prompt vs Completion tokens/sec over time | Identify bottlenecks |
 | **Prompt Tokens per Request** | Track system prompt overhead | Large prompts = slow TTFT |
 | **KV Cache Usage** | Memory pressure indicator | High cache = risk of OOM |
@@ -588,7 +588,7 @@ Add to `prometheus-rules.yaml`:
   expr: nim:max_tokens_utilization:percent < 10
   for: 30m
   annotations:
-    summary: "max_tokens (2048) is oversized - consider lowering"
+    summary: "max_tokens (512) is oversized - consider lowering"
 ```
 
 ---

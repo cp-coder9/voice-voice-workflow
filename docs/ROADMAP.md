@@ -154,6 +154,35 @@
 
 ---
 
+## Phase 4.6: LLM Parameter Optimization ✅ (2025-12-31)
+
+**Goal**: Right-size LLM parameters for voice use case.
+
+#### Changes Made
+
+| Parameter | Before | After | Rationale |
+|-----------|--------|-------|-----------|
+| `max_tokens` | 2048 | 512 | P99 completion = 98 tokens; 512 provides 5x headroom |
+| `temperature` | 0.6 | 0.3 | More focused, consistent responses for voice |
+
+#### What Was Tested
+- [x] Latency impact (load tests: light/medium/heavy)
+- [x] Throughput unchanged (~11 req/s)
+- [x] No response truncation (100% success)
+- [x] Token counts stable (P99 = 98 tokens)
+
+#### What Was NOT Tested
+- [ ] ⚠️ Response accuracy/quality (no testing framework)
+- [ ] ⚠️ User satisfaction
+- [ ] ⚠️ Hallucination rate
+- [ ] KV cache memory savings (not measurable with abundant GPU memory)
+
+#### Documentation
+- See [EXPERIMENTS.md](EXPERIMENTS.md) for detailed results
+- See [CHANGELOG.md](../CHANGELOG.md) for v0.6.0 release notes
+
+---
+
 ## Completed Phase
 
 ### Phase 5: Observability ✅ (2025-12-25, updated 2025-12-30)

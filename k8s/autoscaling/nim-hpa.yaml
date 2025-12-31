@@ -1,0 +1,65 @@
+# NIM LLM Horizontal Pod Autoscaler
+# Uses custom metrics via Prometheus Adapter
+# Pattern from: k8s-gpu-monitoring-lab/04_Autoscaling_HPA.ipynb
+#
+# Prerequisites:
+#   1. Prometheus Adapter installed with prometheus-adapter-values.yaml
+#   2. NIM ServiceMonitor applied (scraping /v1/metrics)
+#   3. DCGM Exporter running (via GPU Operator)
+#   4. Custom metrics API available: kubectl get --raw /apis/custom.metrics.k8s.io/v1beta1
+#
+# Verify metrics:
+#   kubectl get --raw "/apis/custom.metrics.k8s.io/v1beta1/namespaces/voice-workflow/pods/*/dcgm_gpu_utilization"
+#   kubectl get --raw "/apis/custom.metrics.k8s.io/v1beta1/namespaces/voice-workflow/pods/*/num_requests_waiting"
+
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nim-llm-hpa
+  namespace: voice-workflow
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: meta-llama3-8b-instruct
+  
+  minReplicas: 1
+  maxReplicas: 2  # Limited by GPU availability
+  
+  metrics:
+    # PRIMARY: GPU Utilization (from DCGM Exporter)
+    # Pattern from k8s-gpu-monitoring-lab - scales when GPU is busy
+    - type: Pods
+      pods:
+        metric:
+          name: dcgm_gpu_utilization
+        target:
+          type: AverageValue
+          averageValue: "50"  # Scale when GPU util > 50%
+    
+    # SECONDARY: Queue depth (from NIM metrics)
+    # Proactive scaling - scales when requests are waiting
+    - type: Pods
+      pods:
+        metric:
+          name: num_requests_waiting
+        target:
+          type: AverageValue
+          averageValue: "1"  # Scale up if ANY requests waiting
+  
+  behavior:
+    # Scale UP behavior - be responsive
+    scaleUp:
+      stabilizationWindowSeconds: 60   # 1 min stabilization
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60            # Max 1 pod every 1 min
+    
+    # Scale DOWN behavior - be conservative (LLM slow to start)
+    scaleDown:
+      stabilizationWindowSeconds: 300  # 5 min stabilization (from notebook)
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 60

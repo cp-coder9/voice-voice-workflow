@@ -1,0 +1,105 @@
+# Prometheus Recording Rules for Autoscaling
+# Pattern from: k8s-gpu-monitoring-lab/03_Prometheus_Deep_Dive.ipynb
+# These rules pre-compute metrics used by HPA via Prometheus Adapter
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: voice-workflow-autoscaling
+  namespace: prometheus
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    # =================================================================
+    # GPU Recording Rules (from k8s-gpu-monitoring-lab pattern)
+    # =================================================================
+    - name: gpu.rules
+      interval: 15s
+      rules:
+        # Average GPU utilization across all GPUs
+        - record: gpu:utilization:avg
+          expr: avg(DCGM_FI_DEV_GPU_UTIL)
+        
+        # GPU utilization by pod (for HPA - matches notebook pattern)
+        - record: nim:gpu_utilization:by_pod
+          expr: avg by (pod) (DCGM_FI_DEV_GPU_UTIL{pod=~"meta-llama.*"})
+        
+        # GPU memory in GB (easier to read)
+        - record: gpu:memory_used_gb:by_gpu
+          expr: DCGM_FI_DEV_FB_USED / 1024 / 1024 / 1024
+    
+    # =================================================================
+    # NIM Autoscaling Rules
+    # =================================================================
+    - name: nim.autoscaling
+      interval: 15s
+      rules:
+        # GPU utilization for NIM pods (PRIMARY signal for GPU-based scaling)
+        - record: nim:gpu_utilization:avg
+          expr: avg(DCGM_FI_DEV_GPU_UTIL{namespace="voice-workflow"}) or vector(0)
+        
+        # Queue depth (SECONDARY signal - proactive scaling)
+        - record: nim:requests_waiting:total
+          expr: sum(num_requests_waiting{model_name="meta/llama-3.1-8b-instruct"}) or vector(0)
+        
+        # Running requests - load indicator
+        - record: nim:requests_running:total
+          expr: sum(num_requests_running{model_name="meta/llama-3.1-8b-instruct"}) or vector(0)
+        
+        # KV Cache saturation (for monitoring/alerts)
+        - record: nim:kv_cache_percent
+          expr: (gpu_cache_usage_perc{model_name="meta/llama-3.1-8b-instruct"} * 100) or vector(0)
+        
+        # TTFT P95 in milliseconds (for SLA monitoring)
+        - record: nim:ttft_p95_ms
+          expr: histogram_quantile(0.95, sum(rate(time_to_first_token_seconds_bucket[5m])) by (le)) * 1000
+    
+    # =================================================================
+    # Gateway Autoscaling Rules
+    # =================================================================
+    - name: gateway.autoscaling
+      interval: 15s
+      rules:
+        # Active streams - for gateway scaling
+        - record: gateway:active_streams:total
+          expr: sum(voice_gateway_active_streams) or vector(0)
+        
+        # Request rate
+        - record: gateway:requests_rate:5m
+          expr: sum(rate(voice_gateway_requests_total[5m])) or vector(0)
+    
+    # =================================================================
+    # Token Usage Rules (for max_tokens optimization)
+    # =================================================================
+    - name: token.optimization
+      interval: 30s
+      rules:
+        # Total tokens generated per second (throughput)
+        - record: nim:tokens_per_second:rate
+          expr: sum(rate(generation_tokens_total{namespace="voice-workflow"}[1m])) or vector(0)
+        
+        # Average completion tokens per request (P50)
+        - record: nim:completion_tokens:p50
+          expr: histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket{namespace="voice-workflow"}[5m])) by (le)) or vector(0)
+        
+        # Max completion tokens seen (P99) - helps tune max_tokens
+        - record: nim:completion_tokens:p99
+          expr: histogram_quantile(0.99, sum(rate(request_generation_tokens_bucket{namespace="voice-workflow"}[5m])) by (le)) or vector(0)
+        
+        # Average prompt tokens per request (P50)
+        - record: nim:prompt_tokens:p50
+          expr: histogram_quantile(0.5, sum(rate(request_prompt_tokens_bucket{namespace="voice-workflow"}[5m])) by (le)) or vector(0)
+        
+        # max_tokens utilization percentage (how much of 2048 limit is used)
+        - record: nim:max_tokens_utilization:percent
+          expr: (histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket{namespace="voice-workflow"}[5m])) by (le)) / 2048) * 100
+        
+        # Total tokens in last hour (for cost tracking)
+        - record: nim:tokens_total:1h
+          expr: sum(increase(prompt_tokens_total{namespace="voice-workflow"}[1h])) + sum(increase(generation_tokens_total{namespace="voice-workflow"}[1h]))
+        
+        # Prompt to completion ratio (high ratio = verbose prompts)
+        - record: nim:prompt_completion_ratio
+          expr: sum(rate(prompt_tokens_total{namespace="voice-workflow"}[5m])) / (sum(rate(generation_tokens_total{namespace="voice-workflow"}[5m])) + 0.001)
+

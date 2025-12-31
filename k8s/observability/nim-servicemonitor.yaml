@@ -1,0 +1,23 @@
+# ServiceMonitor for NIM LLM
+# Enables Prometheus to scrape NIM application metrics
+# See docs/guides/HPA_DESIGN_ANALYSIS.md for full details
+
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: nim-llm-monitor
+  namespace: prometheus
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: meta-llama3-8b-instruct
+  namespaceSelector:
+    matchNames:
+      - voice-workflow
+  endpoints:
+    - port: api
+      path: /v1/metrics
+      interval: 15s
+

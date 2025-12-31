@@ -1,0 +1,17 @@
+[project]
+name = "voice-gateway"
+version = "0.2.0"
+description = "Voice-to-Voice AI Gateway with gRPC streaming"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "aiohttp>=3.13.2",
+    "grpcio>=1.76.0",
+    "grpcio-tools>=1.76.0",
+    "numpy>=2.2.6",
+    "nvidia-riva-client>=2.16.0",
+    "openai>=2.14.0",
+    "protobuf>=6.33.2",
+    "python-dotenv>=1.2.1",
+    "prometheus-client>=0.21.0",
+]

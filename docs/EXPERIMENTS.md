@@ -239,20 +239,53 @@ Grafana dashboard "🪙 Token Usage & Optimization (Source: NIM Metrics)" panels
 | Medium (20) | 374ms | 831ms | 553ms | 1,534ms | 6.48 | 100% |
 | Heavy (50) | 1,309ms | 1,982ms | 1,333ms | 2,641ms | 11.05 | 100% |
 
-**Experiment Results** (pending):
+**Experiment Results (2025-12-31, max_tokens=512, temp=0.6)**:
 
-| Load | E2E P50 | E2E P99 | LLM Total P50 | LLM Total P99 | RPS | Success |
-|------|---------|---------|---------------|---------------|-----|---------|
-| Light (5) | ? | ? | ? | ? | ? | ? |
-| Medium (20) | ? | ? | ? | ? | ? | ? |
-| Heavy (50) | ? | ? | ? | ? | ? | ? |
+| Load | E2E P50 | E2E P99 | RPS | Success |
+|------|---------|---------|-----|---------|
+| Light (5) | 251ms | 625ms | 1.46 | 100% |
+| Medium (20) | 368ms | 804ms | 6.50 | 100% |
+| Heavy (50) | 1,278ms | 1,963ms | 11.15 | 100% |
 
-**Conclusion**: _Pending experiment run_
+**Comparison (Baseline vs Experiment)**:
+
+| Load | E2E P50 | Change | E2E P99 | Change | RPS | Change |
+|------|---------|--------|---------|--------|-----|--------|
+| Light (5) | 243→251ms | +3.3% | 561→625ms | +11.4% | 1.47→1.46 | -0.7% |
+| Medium (20) | 374→368ms | **-1.6%** | 831→804ms | **-3.2%** | 6.48→6.50 | +0.3% |
+| Heavy (50) | 1,309→1,278ms | **-2.4%** | 1,982→1,963ms | **-1.0%** | 11.05→11.15 | +0.9% |
+
+**Token Metrics (unchanged)**:
+
+| Metric | Value |
+|--------|-------|
+| Completion P50 | 35 tokens |
+| Completion P95 | 92 tokens |
+| Completion P99 | 98 tokens |
+| Prompt P50 | 350 tokens |
+
+**Conclusion**: ✅ **Safe to deploy - No degradation observed**
+
+| What We Measured | Result |
+|------------------|--------|
+| Latency (P50/P99) | No degradation (within variance) |
+| Throughput (RPS) | Unchanged (~11 req/s under heavy load) |
+| Success rate | 100% (no truncation) |
+| Token counts | Unchanged (P99=98, well below 512 limit) |
+
+**What Could NOT Be Quantified**:
+- KV cache memory savings (cache usage was <0.01% even under load)
+- GPU memory reduction (would require memory-constrained environment)
+- Theoretical benefits only apply at higher concurrency or limited GPU memory
+
+**Recommendation**: 
+- ✅ Deploy `max_tokens=512` - no downside observed, right-sizes the parameter
+- ⚠️ KV cache/memory benefits are theoretical, not measured in this setup
 
 **Notes**: 
 - Baseline captured on 2025-12-31 with current production config
 - Test audio files: test1.wav, test2.wav, test3.wav (~5s each)
-- Heavy load (50 users) shows significant LLM latency increase (3x baseline)
+- GPU memory was abundant (80GB), KV cache never exceeded 0.01%
 
 ---
 

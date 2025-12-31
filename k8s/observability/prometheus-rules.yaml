@@ -105,7 +105,7 @@ spec:
         # max_tokens utilization percentage (how much of 2048 limit is used)
         # Low % = wasteful max_tokens setting, consider lowering
         - record: nim:max_tokens_utilization:percent
-          expr: (histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket[5m])) by (le)) / 2048) * 100
+          expr: (histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket[5m])) by (le)) / 512) * 100
         
         # Total tokens in last hour (for cost tracking)
         - record: nim:tokens_total:1h

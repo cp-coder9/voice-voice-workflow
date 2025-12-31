@@ -97,13 +97,8 @@ class VoiceGatewayMetrics:
             buckets=LLM_TOTAL_BUCKETS,
         )
         
-        # LLM Token Count
-        self.llm_tokens = Histogram(
-            'voice_gateway_llm_tokens_total',
-            'Number of tokens generated per LLM response',
-            ['model'],
-            buckets=(10, 25, 50, 100, 200, 500, 1000, 2000),
-        )
+        # NOTE: Token counts come from NIM metrics (request_generation_tokens, request_prompt_tokens)
+        # Gateway does NOT count tokens - NIM is the source of truth for token metrics
         
         # TTS (Text-to-Speech) latency per sentence
         self.tts_latency = Histogram(

@@ -74,13 +74,32 @@ ssh -L 3001:localhost:3000 -L 9091:localhost:9090 user@server-ip
 | `voice_gateway_asr_latency_seconds` | Histogram | ASR transcription latency |
 | `voice_gateway_llm_ttft_seconds` | Histogram | LLM Time to First Token |
 | `voice_gateway_llm_total_seconds` | Histogram | LLM total generation time |
-| `voice_gateway_llm_tokens_total` | Histogram | Tokens generated per response |
 | `voice_gateway_tts_latency_seconds` | Histogram | TTS synthesis latency |
 | `voice_gateway_tts_characters_total` | Histogram | Characters per TTS call |
 | `voice_gateway_e2e_latency_seconds` | Histogram | End-to-end latency |
 | `voice_gateway_requests_total` | Counter | Total requests (by status) |
 | `voice_gateway_active_streams` | Gauge | Current active streams |
 | `voice_gateway_*_errors_total` | Counters | Error counts by type |
+
+> **Note**: Token metrics (prompt/completion counts) come from **NIM only** - see NIM Token Metrics below.
+
+### NIM Token Metrics (port 8000/v1/metrics)
+
+Token counts are measured by NIM using the actual Llama tokenizer (source of truth):
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `request_generation_tokens` | Histogram | Completion tokens per request |
+| `request_prompt_tokens` | Histogram | Prompt tokens per request |
+| `generation_tokens_total` | Counter | Total completion tokens |
+| `prompt_tokens_total` | Counter | Total prompt tokens |
+| `time_to_first_token_seconds` | Histogram | TTFT from NIM |
+
+Pre-computed recording rules (in Prometheus):
+- `nim:completion_tokens:p50/p95/p99` - Completion token percentiles
+- `nim:prompt_tokens:p50/p95` - Prompt token percentiles
+- `nim:tokens_per_second:rate` - Token throughput
+- `nim:max_tokens_utilization:percent` - % of max_tokens used
 
 ### GPU Metrics (DCGM Exporter)
 
@@ -430,7 +449,10 @@ See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for full autoscaling implement
 
 ## Token Usage & Optimization Metrics
 
-The dashboard includes a comprehensive **"🪙 Token Usage & Optimization"** section to help tune `max_tokens` and monitor LLM token efficiency.
+> **Source of Truth**: All token metrics come from **NIM only** (via ServiceMonitor `nim-llm-monitor`).
+> NIM uses the actual Llama tokenizer for accurate counts. Gateway does NOT count tokens.
+
+The dashboard includes a comprehensive **"🪙 Token Usage & Optimization (Source: NIM Metrics)"** section to help tune `max_tokens` and monitor LLM token efficiency.
 
 ### Why Token Metrics Matter
 

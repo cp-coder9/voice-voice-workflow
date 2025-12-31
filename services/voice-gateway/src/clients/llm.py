@@ -48,7 +48,11 @@ class LLMClient:
         Metrics collected:
         - llm_ttft: Time to first token
         - llm_total: Total generation time
-        - llm_tokens: Number of tokens generated
+        
+        Token metrics are collected by NIM directly (source of truth):
+        - request_generation_tokens (completion tokens histogram)
+        - request_prompt_tokens (prompt tokens histogram)
+        - generation_tokens_total / prompt_tokens_total (counters)
         """
         messages = []
         
@@ -59,11 +63,10 @@ class LLMClient:
         
         messages.append({"role": "user", "content": text_input})
 
-        # Timers for latency metrics
+        # Timers for latency metrics (token counts come from NIM, not gateway)
         total_timer = Timer()
         ttft_timer = Timer()
         first_token_received = False
-        token_count = 0
 
         try:
             total_timer.start()
@@ -87,14 +90,12 @@ class LLMClient:
                         logger.debug(f"LLM TTFT: {ttft_timer.duration:.3f}s")
                         first_token_received = True
                     
-                    token_count += 1
                     yield content
             
-            # Record total generation metrics
+            # Record total generation time (token counts tracked by NIM)
             total_timer.stop()
             METRICS.llm_total.labels(model=self.model).observe(total_timer.duration)
-            METRICS.llm_tokens.labels(model=self.model).observe(token_count)
-            logger.debug(f"LLM total: {total_timer.duration:.3f}s, tokens: {token_count}")
+            logger.debug(f"LLM total: {total_timer.duration:.3f}s")
 
         except Exception as e:
             logger.error(f"Error generating LLM response: {e}")

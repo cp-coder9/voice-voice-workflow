@@ -1,5 +1,6 @@
 # Python
 __pycache__/
+**/__pycache__/
 *.py[cod]
 *$py.class
 *.so
@@ -46,4 +47,3 @@ Thumbs.db
 # Local env files
 .env
 .env.local
-

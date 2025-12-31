@@ -622,12 +622,12 @@
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 65 },
       "id": 60,
       "panels": [],
-      "title": "🪙 Token Usage & Optimization (Tune max_tokens)",
+      "title": "🪙 Token Usage & Optimization (Source: NIM Metrics)",
       "type": "row"
     },
     {
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "description": "Average completion tokens per LLM response. If consistently below max_tokens (2048), consider lowering it for faster responses.",
+      "description": "Average completion tokens per LLM response (from NIM tokenizer). If consistently below max_tokens (2048), consider lowering it for faster responses.",
       "fieldConfig": {
         "defaults": { "color": { "mode": "thresholds" }, "mappings": [], "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 500 }, { "color": "orange", "value": 1000 }, { "color": "red", "value": 1500 }] }, "unit": "none" },
         "overrides": []
@@ -635,7 +635,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 0, "y": 66 },
       "id": 61,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["mean"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket{namespace=\"voice-workflow\"}[5m])) by (le)) or histogram_quantile(0.5, sum(rate(voice_gateway_llm_tokens_total_bucket[5m])) by (le))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p50 or histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "", "refId": "A" }],
       "title": "Avg Completion Tokens",
       "type": "stat"
     },
@@ -649,7 +649,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 4, "y": 66 },
       "id": 62,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["mean"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "histogram_quantile(0.5, sum(rate(request_prompt_tokens_bucket{namespace=\"voice-workflow\"}[5m])) by (le))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:prompt_tokens:p50 or histogram_quantile(0.5, sum(rate(request_prompt_tokens_bucket[5m])) by (le))", "legendFormat": "", "refId": "A" }],
       "title": "Avg Prompt Tokens",
       "type": "stat"
     },
@@ -663,7 +663,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 8, "y": 66 },
       "id": 63,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(generation_tokens_total{namespace=\"voice-workflow\"}[1m]))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:tokens_per_second:rate or sum(rate(generation_tokens_total[1m]))", "legendFormat": "", "refId": "A" }],
       "title": "Tokens/sec",
       "type": "stat"
     },
@@ -677,7 +677,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 12, "y": 66 },
       "id": 64,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["mean"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "(histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket{namespace=\"voice-workflow\"}[5m])) by (le)) / 2048) * 100", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:max_tokens_utilization:percent or (nim:completion_tokens:p50 / 2048) * 100", "legendFormat": "", "refId": "A" }],
       "title": "max_tokens Utilization %",
       "type": "stat"
     },
@@ -691,7 +691,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 16, "y": 66 },
       "id": 65,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "histogram_quantile(0.99, sum(rate(request_generation_tokens_bucket{namespace=\"voice-workflow\"}[5m])) by (le)) or histogram_quantile(0.99, sum(rate(voice_gateway_llm_tokens_total_bucket[5m])) by (le))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p99 or histogram_quantile(0.99, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "", "refId": "A" }],
       "title": "Max Tokens (P99)",
       "type": "stat"
     },
@@ -705,7 +705,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 20, "y": 66 },
       "id": 66,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(increase(prompt_tokens_total{namespace=\"voice-workflow\"}[1h])) + sum(increase(generation_tokens_total{namespace=\"voice-workflow\"}[1h]))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:tokens_total:1h or (sum(increase(prompt_tokens_total[1h])) + sum(increase(generation_tokens_total[1h])))", "legendFormat": "", "refId": "A" }],
       "title": "Tokens (1h total)",
       "type": "stat"
     },
@@ -731,12 +731,12 @@
       "id": 67,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket{namespace=\"voice-workflow\"}[5m])) by (le)) or histogram_quantile(0.5, sum(rate(voice_gateway_llm_tokens_total_bucket[5m])) by (le))", "legendFormat": "P50 Completion", "refId": "A" },
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "histogram_quantile(0.95, sum(rate(request_generation_tokens_bucket{namespace=\"voice-workflow\"}[5m])) by (le)) or histogram_quantile(0.95, sum(rate(voice_gateway_llm_tokens_total_bucket[5m])) by (le))", "legendFormat": "P95 Completion", "refId": "B" },
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "histogram_quantile(0.99, sum(rate(request_generation_tokens_bucket{namespace=\"voice-workflow\"}[5m])) by (le)) or histogram_quantile(0.99, sum(rate(voice_gateway_llm_tokens_total_bucket[5m])) by (le))", "legendFormat": "P99 Completion", "refId": "C" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p50 or histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "P50 Completion", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p95 or histogram_quantile(0.95, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "P95 Completion", "refId": "B" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p99 or histogram_quantile(0.99, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "P99 Completion", "refId": "C" },
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "vector(2048)", "legendFormat": "max_tokens (2048)", "refId": "D" }
       ],
-      "title": "Completion Tokens Distribution (tune max_tokens)",
+      "title": "Completion Tokens Distribution (from NIM)",
       "type": "timeseries"
     },
     {
@@ -759,10 +759,10 @@
       "id": 68,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(generation_tokens_total{namespace=\"voice-workflow\"}[1m]))", "legendFormat": "Completion (output)", "refId": "A" },
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(prompt_tokens_total{namespace=\"voice-workflow\"}[1m]))", "legendFormat": "Prompt (input)", "refId": "B" }
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(generation_tokens_total[1m]))", "legendFormat": "Completion (output)", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(prompt_tokens_total[1m]))", "legendFormat": "Prompt (input)", "refId": "B" }
       ],
-      "title": "Token Throughput (tokens/sec)",
+      "title": "Token Throughput (from NIM)",
       "type": "timeseries"
     },
     {
@@ -785,10 +785,10 @@
       "id": 69,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "histogram_quantile(0.5, sum(rate(request_prompt_tokens_bucket{namespace=\"voice-workflow\"}[5m])) by (le))", "legendFormat": "P50 Prompt", "refId": "A" },
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "histogram_quantile(0.95, sum(rate(request_prompt_tokens_bucket{namespace=\"voice-workflow\"}[5m])) by (le))", "legendFormat": "P95 Prompt", "refId": "B" }
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:prompt_tokens:p50 or histogram_quantile(0.5, sum(rate(request_prompt_tokens_bucket[5m])) by (le))", "legendFormat": "P50 Prompt", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:prompt_tokens:p95 or histogram_quantile(0.95, sum(rate(request_prompt_tokens_bucket[5m])) by (le))", "legendFormat": "P95 Prompt", "refId": "B" }
       ],
-      "title": "Prompt Tokens per Request",
+      "title": "Prompt Tokens per Request (from NIM)",
       "type": "timeseries"
     },
     {
@@ -835,10 +835,10 @@
       "id": 71,
       "options": { "legend": { "calcs": ["lastNotNull"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(increase(prompt_tokens_total{namespace=\"voice-workflow\"}[$__interval]))", "legendFormat": "Prompt Tokens", "refId": "A" },
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(increase(generation_tokens_total{namespace=\"voice-workflow\"}[$__interval]))", "legendFormat": "Completion Tokens", "refId": "B" }
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(increase(prompt_tokens_total[$__interval]))", "legendFormat": "Prompt Tokens", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(increase(generation_tokens_total[$__interval]))", "legendFormat": "Completion Tokens", "refId": "B" }
       ],
-      "title": "Token Usage Over Time (Stacked)",
+      "title": "Token Usage Over Time (from NIM)",
       "type": "timeseries"
     }
   ],

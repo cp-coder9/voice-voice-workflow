@@ -183,6 +183,39 @@
 
 ---
 
+## Phase 4.7: System Scalability & Optimization 🚧 (Planned)
+
+**Goal**: Optimize Gateway architecture to support 100+ concurrent users without bottlenecks.
+
+**Planned Improvements (Ranked by ROI)**:
+
+1. **Fix Thread Pool Starvation** 🔴 Critical
+   - **Problem**: Default Python executor has ~4-6 threads. Blocking ASR/TTS calls starve the pool at >6 users.
+   - **Fix**: Implement dedicated `ThreadPoolExecutor` with large worker count (200+).
+   - **Impact**: Enables scaling beyond single-digit concurrent users.
+
+2. **Pipeline Decoupling (Async Queue)** 🟠 High
+   - **Problem**: Gateway waits for TTS to finish speaking Sentence A before asking LLM for Sentence B.
+   - **Fix**: Decouple LLM reading and TTS synthesis using `asyncio.Queue` (Producer-Consumer pattern).
+   - **Impact**: Significantly reduces inter-sentence latency for long responses.
+
+3. **Connection Multiplexing (Riva Channel Pool)** 🟡 Medium
+   - **Problem**: Single TCP connection for all users causes head-of-line blocking/contention at scale.
+   - **Fix**: Implement pool of Riva gRPC channels with round-robin selection.
+   - **Impact**: Improved network stability and reduced timeouts under heavy load.
+
+4. **gRPC Compression** 🟢 Low Effort
+   - **Problem**: Uncompressed audio wastes bandwidth (3.2MB/s @ 100 users).
+   - **Fix**: Enable Gzip compression in gRPC channel options.
+   - **Impact**: 30-50% bandwidth reduction.
+
+5. **Smart Sentence Segmentation** 🔵 Future
+   - **Problem**: Splitting only on punctuation creates robotic pauses.
+   - **Fix**: Use NLP-based segmenter for clause-level splitting.
+   - **Impact**: More natural prosody and faster "Time to First Audio".
+
+---
+
 ## Completed Phase
 
 ### Phase 5: Observability ✅ (2025-12-25, updated 2025-12-30)

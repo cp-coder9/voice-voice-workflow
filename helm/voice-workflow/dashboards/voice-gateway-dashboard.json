@@ -635,7 +635,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 0, "y": 66 },
       "id": 61,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["mean"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p50 or histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p50", "legendFormat": "", "refId": "A" }],
       "title": "Avg Completion Tokens",
       "type": "stat"
     },
@@ -649,7 +649,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 4, "y": 66 },
       "id": 62,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["mean"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:prompt_tokens:p50 or histogram_quantile(0.5, sum(rate(request_prompt_tokens_bucket[5m])) by (le))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:prompt_tokens:p50", "legendFormat": "", "refId": "A" }],
       "title": "Avg Prompt Tokens",
       "type": "stat"
     },
@@ -663,7 +663,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 8, "y": 66 },
       "id": 63,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:tokens_per_second:rate or sum(rate(generation_tokens_total[1m]))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:tokens_per_second:rate", "legendFormat": "", "refId": "A" }],
       "title": "Tokens/sec",
       "type": "stat"
     },
@@ -677,7 +677,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 12, "y": 66 },
       "id": 64,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["mean"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:max_tokens_utilization:percent or (nim:completion_tokens:p50 / 512) * 100", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:max_tokens_utilization:percent", "legendFormat": "", "refId": "A" }],
       "title": "max_tokens Utilization %",
       "type": "stat"
     },
@@ -691,7 +691,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 16, "y": 66 },
       "id": 65,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p99 or histogram_quantile(0.99, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p99", "legendFormat": "", "refId": "A" }],
       "title": "Max Tokens (P99)",
       "type": "stat"
     },
@@ -705,7 +705,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 20, "y": 66 },
       "id": 66,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:tokens_total:1h or (sum(increase(prompt_tokens_total[1h])) + sum(increase(generation_tokens_total[1h])))", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:tokens_total:1h", "legendFormat": "", "refId": "A" }],
       "title": "Tokens (1h total)",
       "type": "stat"
     },
@@ -731,9 +731,9 @@
       "id": 67,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p50 or histogram_quantile(0.5, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "P50 Completion", "refId": "A" },
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p95 or histogram_quantile(0.95, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "P95 Completion", "refId": "B" },
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p99 or histogram_quantile(0.99, sum(rate(request_generation_tokens_bucket[5m])) by (le))", "legendFormat": "P99 Completion", "refId": "C" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p50", "legendFormat": "P50 Completion", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p95", "legendFormat": "P95 Completion", "refId": "B" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:completion_tokens:p99", "legendFormat": "P99 Completion", "refId": "C" },
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "vector(512)", "legendFormat": "max_tokens (512)", "refId": "D" }
       ],
       "title": "Completion Tokens Distribution (from NIM)",
@@ -785,7 +785,7 @@
       "id": 69,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:prompt_tokens:p50 or histogram_quantile(0.5, sum(rate(request_prompt_tokens_bucket[5m])) by (le))", "legendFormat": "P50 Prompt", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:prompt_tokens:p50", "legendFormat": "P50 Prompt", "refId": "A" },
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "nim:prompt_tokens:p95 or histogram_quantile(0.95, sum(rate(request_prompt_tokens_bucket[5m])) by (le))", "legendFormat": "P95 Prompt", "refId": "B" }
       ],
       "title": "Prompt Tokens per Request (from NIM)",

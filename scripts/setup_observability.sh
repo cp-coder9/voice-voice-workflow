@@ -86,28 +86,47 @@ fi
 echo ""
 
 # -----------------------------------------------------------------------------
-# Step 3: Create/Update ServiceMonitor
+# Step 3: Create/Update ServiceMonitors
 # -----------------------------------------------------------------------------
-echo "📍 Step 3: Creating ServiceMonitor..."
+echo "📍 Step 3: Creating ServiceMonitors..."
 echo ""
 
-# Apply ServiceMonitor
-kubectl apply -f k8s/observability/voice-gateway-servicemonitor.yaml
+# Get script directory and project root
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-echo "   ✅ ServiceMonitor created in '$PROMETHEUS_NS' namespace"
+# Apply Voice Gateway ServiceMonitor
+echo "   Applying Voice Gateway ServiceMonitor..."
+kubectl apply -f "$PROJECT_ROOT/k8s/observability/voice-gateway-servicemonitor.yaml"
+echo "   ✅ Voice Gateway ServiceMonitor created"
+
+# Apply NIM LLM ServiceMonitor (for token metrics)
+echo "   Applying NIM LLM ServiceMonitor..."
+kubectl apply -f "$PROJECT_ROOT/k8s/observability/nim-servicemonitor.yaml"
+echo "   ✅ NIM LLM ServiceMonitor created"
+
+# Apply Prometheus recording rules (for derived metrics)
+if [ -f "$PROJECT_ROOT/k8s/observability/prometheus-rules.yaml" ]; then
+    echo "   Applying Prometheus recording rules..."
+    kubectl apply -f "$PROJECT_ROOT/k8s/observability/prometheus-rules.yaml"
+    echo "   ✅ Prometheus rules created"
+fi
+
+echo ""
+echo "   ServiceMonitors created in '$PROMETHEUS_NS' namespace"
 echo ""
 
 # -----------------------------------------------------------------------------
-# Step 4: Verify ServiceMonitor
+# Step 4: Verify ServiceMonitors
 # -----------------------------------------------------------------------------
-echo "📍 Step 4: Verifying ServiceMonitor..."
+echo "📍 Step 4: Verifying ServiceMonitors..."
 echo ""
 
 sleep 3
 
 # List ServiceMonitors
-echo "   ServiceMonitors for voice-gateway:"
-kubectl get servicemonitors -A | grep -E "NAME|voice" || echo "   None found"
+echo "   ServiceMonitors created:"
+kubectl get servicemonitors -n $PROMETHEUS_NS | grep -E "NAME|voice|nim" || echo "   None found"
 echo ""
 
 # -----------------------------------------------------------------------------
@@ -144,23 +163,33 @@ echo "============================================================"
 echo "📊 NEXT STEPS"
 echo "============================================================"
 echo ""
-echo "1. Wait ~30 seconds for Prometheus to discover the target"
+echo "1. Wait ~30-60 seconds for Prometheus to discover targets"
 echo ""
 echo "2. Verify in Prometheus UI:"
 echo "   kubectl port-forward -n prometheus svc/kube-prometheus-stack-prometheus 9090:9090"
 echo "   Open: http://localhost:9090/targets"
-echo "   Look for: voice-gateway-monitor"
+echo "   Look for:"
+echo "     - voice-gateway-monitor (gateway latency metrics)"
+echo "     - nim-llm-monitor (token metrics)"
 echo ""
 echo "3. Import Grafana Dashboards:"
 echo "   kubectl port-forward -n prometheus svc/kube-prometheus-stack-grafana 3000:80"
-echo "   Open: http://localhost:3000 (admin/admin123 or prom-operator)"
+echo "   Open: http://localhost:3000 (admin/prom-operator)"
 echo ""
 echo "   a) GPU Metrics: Import Dashboard ID 12239"
 echo "   b) Voice Gateway: Import from helm/voice-workflow/dashboards/voice-gateway-dashboard.json"
 echo ""
 echo "4. Test PromQL queries in Prometheus:"
+echo "   Gateway metrics:"
 echo "   - voice_gateway_e2e_latency_seconds_bucket"
 echo "   - voice_gateway_requests_total"
+echo ""
+echo "   NIM token metrics:"
+echo "   - generation_tokens_total"
+echo "   - prompt_tokens_total"
+echo "   - time_to_first_token_seconds_bucket"
+echo ""
+echo "   GPU metrics:"
 echo "   - DCGM_FI_DEV_GPU_UTIL"
 echo ""
 echo "============================================================"

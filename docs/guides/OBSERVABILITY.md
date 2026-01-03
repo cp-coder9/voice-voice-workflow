@@ -691,3 +691,75 @@ The metrics implementation is designed for **zero latency impact**:
 
 Total overhead per request: **< 20μs** (negligible vs 500ms+ E2E latency)
 
+---
+
+## Troubleshooting
+
+### Dashboard shows blank/zero values for NIM token metrics
+
+**Symptom**: Token Usage section in Grafana shows all zeros:
+- Avg Completion Tokens: 0
+- Avg Prompt Tokens: 0
+- Tokens/sec: 0
+
+**Cause**: NIM ServiceMonitor not applied - Prometheus isn't scraping NIM metrics.
+
+**Solution**:
+```bash
+# Apply NIM ServiceMonitor
+kubectl apply -f k8s/observability/nim-servicemonitor.yaml
+
+# Verify it was created
+kubectl get servicemonitor -n prometheus | grep nim
+# Expected: nim-llm-monitor
+
+# Wait 30-60 seconds, then verify Prometheus is scraping
+kubectl port-forward -n prometheus svc/kube-prometheus-stack-prometheus 9090:9090 &
+curl -s "localhost:9090/api/v1/targets" | jq '.data.activeTargets[] | select(.scrapePool | test("nim")) | {health: .health}'
+# Expected: {"health": "up"}
+```
+
+**Note**: NIM exposes metrics at `/v1/metrics` (not `/metrics`), which the ServiceMonitor is configured for.
+
+### ServiceMonitor created but target not appearing in Prometheus
+
+**Check 1**: Verify ServiceMonitor has correct labels
+```bash
+kubectl get servicemonitor -n prometheus nim-llm-monitor -o yaml | grep -A5 "labels:"
+# Must have: release: kube-prometheus-stack
+```
+
+**Check 2**: Verify service has matching labels
+```bash
+kubectl get svc -n voice-workflow meta-llama3-8b-instruct --show-labels
+# Must have: app.kubernetes.io/name=meta-llama3-8b-instruct
+```
+
+**Check 3**: Wait for Prometheus to reload config (~30-60 seconds)
+
+### PersistentVolumeClaim stuck in Pending on re-deployment
+
+**Symptom**: After deleting and re-deploying, PVCs won't bind.
+
+**Cause**: PersistentVolumes have stale `claimRef` from previous deployment.
+
+**Solution**: The deployment scripts now handle this automatically. If running manually:
+```bash
+# Clear stale claimRef
+kubectl patch pv nim-voice-pv -p '{"spec":{"claimRef": null}}'
+kubectl patch pv riva-voice-pv -p '{"spec":{"claimRef": null}}'
+```
+
+### Metrics endpoint returns "Not Found"
+
+**For NIM**: Metrics are at `/v1/metrics`, not `/metrics`
+```bash
+# Correct endpoint
+curl localhost:8000/v1/metrics
+```
+
+**For Voice Gateway**: Metrics are on port 8080
+```bash
+curl localhost:8080/metrics
+```
+

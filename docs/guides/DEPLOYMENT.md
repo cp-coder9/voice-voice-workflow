@@ -50,12 +50,19 @@ This deploys:
 ### Step 3: Build and Deploy Gateway
 
 ```bash
-# Build container image
+# Set your container registry and image tag
+export REGISTRY=docker.io/sagdesai    # Required: your container registry
+export IMAGE_TAG=latest               # Optional: defaults to 'latest'
+
+# Build and push container image
 ./scripts/build_gateway.sh
 
-# Deploy to Kubernetes
+# Deploy to Kubernetes (uses same REGISTRY and IMAGE_TAG)
 ./scripts/deploy_gateway.sh
 ```
+
+> **Note**: Both scripts read `REGISTRY` and `IMAGE_TAG` from environment variables.
+> The image will be: `$REGISTRY/voice-gateway:$IMAGE_TAG`
 
 ### Step 4: Verify Deployment
 
@@ -74,47 +81,43 @@ kubectl get pods -n voice-workflow
 kubectl logs -n voice-workflow -l app=voice-gateway
 ```
 
-## Configuration
+### Step 5: Setup Observability (Recommended)
 
-### Runtime Configuration (No Rebuild)
+Enable Prometheus metrics scraping for full dashboard visibility:
 
-Edit `helm/voice-workflow/values.yaml`:
-
-```yaml
-config:
-  llm:
-    temperature: "0.7"
-    systemPrompt: "You are a helpful assistant..."
-```
-
-Apply changes:
 ```bash
-./scripts/deploy_gateway.sh
-kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
+./scripts/setup_observability.sh
 ```
 
-### Using Secrets
+This creates:
+- **Voice Gateway ServiceMonitor** - Scrapes gateway metrics (latency, requests, errors)
+- **NIM LLM ServiceMonitor** - Scrapes token metrics (prompt/completion tokens, TTFT)
+- **Prometheus recording rules** - Pre-computed metrics for dashboards
 
-**Option A: Reference existing secret**
+> **Important**: Without this step, Grafana dashboards will show blank/zero values for NIM token metrics.
+
+**Manual setup** (if script fails):
 ```bash
-kubectl create secret generic gateway-secrets \
-  --from-literal=LLM_API_KEY=your-key \
-  -n voice-workflow
-
-helm upgrade voice-gateway helm/voice-workflow \
-  --set gateway.secrets.existingSecret=gateway-secrets \
-  -n voice-workflow
+kubectl apply -f k8s/observability/voice-gateway-servicemonitor.yaml
+kubectl apply -f k8s/observability/nim-servicemonitor.yaml
+kubectl apply -f k8s/observability/prometheus-rules.yaml
 ```
 
-**Option B: Helm-created secret (dev only)**
-```yaml
-gateway:
-  secrets:
-    create: true
-    llmApiKey: "your-key"
+**Verify metrics are being scraped**:
+```bash
+# Check ServiceMonitors exist
+kubectl get servicemonitor -n prometheus | grep -E "voice|nim"
+
+# Expected output:
+# nim-llm-monitor          ...
+# voice-gateway-monitor    ...
 ```
 
-## Kubernetes Resources
+---
+
+## Reference
+
+### Kubernetes Resources
 
 | Resource | Name | Purpose |
 |----------|------|---------|
@@ -124,7 +127,7 @@ gateway:
 | PDB | `voice-gateway-gateway-pdb` | Disruption protection |
 | Secret | `voice-gateway-secrets` | Credentials (optional) |
 
-## Resource Requirements
+### Resource Requirements
 
 | Component | CPU Request | CPU Limit | Memory Request | Memory Limit | GPU |
 |-----------|-------------|-----------|----------------|--------------|-----|
@@ -132,12 +135,14 @@ gateway:
 | LLM NIM | - | - | - | - | 1 |
 | Riva | - | - | - | - | 1 |
 
-## Health Checks
+### Health Checks
 
 | Probe | Type | Port | Delay | Period |
 |-------|------|------|-------|--------|
 | Liveness | TCP | 50051 | 15s | 30s |
 | Readiness | TCP | 50051 | 5s | 10s |
+
+---
 
 ## Troubleshooting
 
@@ -171,6 +176,8 @@ kubectl get pdb -n voice-workflow
 # If needed, scale up before drain
 kubectl scale deployment/voice-gateway-gateway --replicas=2 -n voice-workflow
 ```
+
+---
 
 ## Optional: Autoscaling (HPA)
 
@@ -211,7 +218,11 @@ kubectl get hpa -n voice-workflow
 
 ---
 
-## Optional: Deploy Observability Stack
+## Optional: Deploy Observability Stack (New Clusters Only)
+
+> **Skip this section** if your cluster already has Prometheus and Grafana installed.
+> Step 5 above configures an *existing* Prometheus to scrape metrics.
+> This section installs Prometheus/Grafana *from scratch*.
 
 If you don't have Prometheus and Grafana, deploy kube-prometheus-stack:
 
@@ -288,4 +299,18 @@ kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
 
 # Scale gateway
 kubectl scale deployment/voice-gateway-gateway --replicas=2 -n voice-workflow
+```
+
+---
+
+## Configuration
+
+For detailed configuration options, see [Configuration Reference](../reference/CONFIGURATION.md).
+
+**Quick config change:**
+```bash
+# Edit values.yaml, then redeploy
+vim helm/voice-workflow/values.yaml
+./scripts/deploy_gateway.sh
+kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
 ```

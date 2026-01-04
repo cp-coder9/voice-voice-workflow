@@ -193,9 +193,9 @@ gateway:
     
     # TTS service endpoint (Kubernetes service DNS)
     # Options:
-    #   - "riva-api:50051"  (old Riva SDK - current)
-    #   - "tts-nim:50051"   (new TTS NIM - after Phase 4)
-    ttsUri: "riva-api:50051"
+    #   - "riva-api:50051"  (old Riva SDK - deprecated)
+    #   - "tts-nim:50051"   (new TTS NIM - Magpie Multilingual)
+    ttsUri: "tts-nim:50051"
     
     # NIM LLM service endpoint (OpenAI-compatible API)
     nimUrl: "http://meta-llama3-8b-instruct:8000/v1"

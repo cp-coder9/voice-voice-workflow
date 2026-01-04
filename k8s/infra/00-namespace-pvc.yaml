@@ -40,14 +40,14 @@ spec:
       storage: 100Gi
   volumeName: nim-voice-pv
 ---
-# 2. PV for Riva Model Cache
+# 2. PV for ASR NIM Cache (was originally for Riva)
 apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: riva-voice-pv
 spec:
   capacity:
-    storage: 100Gi # Riva needs plenty of space for optimized models
+    storage: 100Gi
   accessModes:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
@@ -62,3 +62,54 @@ spec:
           operator: In
           values:
           - node001
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: asr-nim-cache-pvc
+  namespace: voice-workflow
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-storage
+  resources:
+    requests:
+      storage: 100Gi
+  volumeName: riva-voice-pv
+---
+# 3. PV for TTS NIM Cache
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: tts-nim-pv
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-storage
+  local:
+    path: /mnt/nim-models/tts-nim
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - node001
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tts-nim-cache-pvc
+  namespace: voice-workflow
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-storage
+  resources:
+    requests:
+      storage: 50Gi
+  volumeName: tts-nim-pv

@@ -963,25 +963,22 @@ spec:
 ## Files to Create/Modify
 
 ### New Files
-- [x] `k8s/infra/asr-nim.yaml` - ASR NIMService ✅ Created (uses NIM Operator)
-- [ ] `k8s/infra/tts-nim.yaml` - TTS NIMService (Phase 3)
-- [x] `scripts/deploy_asr_nim.sh` - ASR NIM deploy script ✅ Created
-- [ ] `scripts/deploy_tts_nim.sh` - TTS NIM deploy script (Phase 3)
-- [ ] `scripts/setup_mig.sh` - MIG configuration script (Future Phase - not created yet)
+- [x] `k8s/infra/asr-nim.yaml` - ASR NIMService ✅ (Parakeet 1.1B)
+- [x] `k8s/infra/tts-nim.yaml` - TTS NIMService ✅ (Magpie Multilingual)
+- [x] `k8s/infra/00-namespace-pvc.yaml` - Storage for ASR/TTS NIMs ✅
+- [x] `scripts/deploy_asr_nim.sh` - ASR NIM deploy script ✅
+- [x] `scripts/deploy_tts_nim.sh` - TTS NIM deploy script ✅
+- [ ] `scripts/setup_mig.sh` - MIG configuration script (Future Phase)
 
 ### Modified Files
-- [ ] `helm/voice-workflow/values.yaml` - Add ASR/TTS endpoints (Phase 2)
-- [ ] `helm/voice-workflow/templates/configmap.yaml` - Add endpoint env vars (Phase 2)
-- [ ] `services/voice-gateway/src/clients/asr.py` - Use configurable endpoint (Phase 2)
-- [ ] `services/voice-gateway/src/clients/tts.py` - Use configurable endpoint (Phase 4)
-- [ ] `services/voice-gateway/src/main.py` - Read endpoint config (Phase 2)
-- [ ] `README.md` - Update architecture diagram (Phase 5)
-- [ ] `docs/ROADMAP.md` - Add NIM migration phase (Phase 5)
+- [x] `helm/voice-workflow/values.yaml` - ASR/TTS endpoints ✅
+- [x] `helm/voice-workflow/templates/configmap.yaml` - Endpoint env vars ✅
+- [x] `services/voice-gateway/src/main.py` - Separate ASR/TTS auth ✅
 
 ### Files to Remove (Phase 5)
-- [ ] `helm/riva-api/` - Old Riva Helm chart (archive, don't delete)
+- [ ] `helm/riva-api/` - Old Riva Helm chart (archive)
 - [ ] `k8s/infra/riva-values.yaml` - Old Riva values (archive)
-- [ ] `scripts/deploy_riva.sh` - Old Riva deploy script (archive)
+- [ ] Scale down old Riva deployment
 
 ---
 

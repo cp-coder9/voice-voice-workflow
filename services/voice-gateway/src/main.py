@@ -35,24 +35,25 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
 
     def __init__(self):
         # Load configuration from environment variables
-        self.riva_uri = os.getenv("RIVA_URI", "localhost:50051")
+        # Support separate ASR and TTS endpoints for NIM migration
+        self.asr_uri = os.getenv("ASR_URI", os.getenv("RIVA_URI", "localhost:50051"))
+        self.tts_uri = os.getenv("TTS_URI", os.getenv("RIVA_URI", "localhost:50051"))
         self.nim_url = os.getenv("LLM_SERVICE_URL", "http://localhost:8000/v1")
         
-        logger.info(f"Connecting to Riva at {self.riva_uri}")
-        logger.info(f"Connecting to NIM at {self.nim_url}")
+        logger.info(f"Connecting to ASR at {self.asr_uri}")
+        logger.info(f"Connecting to TTS at {self.tts_uri}")
+        logger.info(f"Connecting to LLM at {self.nim_url}")
 
-        # Initialize Riva Auth
-        # In production, might need SSL options
-        self.auth = riva.client.Auth(uri=self.riva_uri)
+        # Initialize Riva Auth for ASR and TTS (may be different endpoints)
+        self.asr_auth = riva.client.Auth(uri=self.asr_uri)
+        self.tts_auth = riva.client.Auth(uri=self.tts_uri)
 
-        # Initialize Clients (LLM and TTS can be shared or lightweight)
+        # Initialize LLM Client
         self.llm_client = LLMClient(base_url=self.nim_url)
-        # TTSClient might need lang config too, checking later. 
-        # For now, we move ASRClient creation to per-session.
         
         # Set service info for metrics
         METRICS.set_info(
-            version="0.5.0",
+            version="1.0.0",  # Updated for NIM migration
             model=self.llm_client.model,
             asr_lang=os.getenv("ASR_LANGUAGE", "en-US")
         )
@@ -101,10 +102,12 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                 # Initialize ASR Client with session language
                 language = first_msg.config.language_code if first_msg.config.language_code else "en-US"
                 sample_rate = first_msg.config.sample_rate if first_msg.config.sample_rate else 16000
-                asr_client = ASRClient(auth=self.auth, language_code=language, sample_rate=sample_rate)
+                # Use separate auth for ASR (may be ASR NIM or Riva)
+                asr_client = ASRClient(auth=self.asr_auth, language_code=language, sample_rate=sample_rate)
                 
                 # Initialize TTS Client with matching language and sample rate for client playback
-                tts_client = TTSClient(auth=self.auth, language_code=language, sample_rate=sample_rate)
+                # Use separate auth for TTS (may be TTS NIM or Riva)
+                tts_client = TTSClient(auth=self.tts_auth, language_code=language, sample_rate=sample_rate)
                 
                 yield voice_workflow_pb2.ServerMessage(
                     event=voice_workflow_pb2.ServerEvent(

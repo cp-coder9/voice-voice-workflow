@@ -7,6 +7,11 @@ metadata:
     app.kubernetes.io/name: voice-gateway
     app.kubernetes.io/instance: {{ .Release.Name }}
 data:
+  # Service Endpoints
+  ASR_URI: {{ .Values.gateway.env.asrUri | quote }}
+  TTS_URI: {{ .Values.gateway.env.ttsUri | quote }}
+  LLM_SERVICE_URL: {{ .Values.gateway.env.nimUrl | quote }}
+  
   # ASR Configuration
   ASR_LANGUAGE: {{ .Values.config.asr.language | quote }}
   ASR_SAMPLE_RATE: {{ .Values.config.asr.sampleRate | quote }}

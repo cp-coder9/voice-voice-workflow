@@ -8,9 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **NIM Migration**: Migrating from Riva SDK to NVIDIA NIMs for ASR/TTS
+  - See [ADR-001: NIM Migration](docs/decisions/ADR-001-nim-migration.md)
+  - See [NIM Migration Plan](docs/guides/NIM_MIGRATION_PLAN.md)
+- ASR NIM deployment (`k8s/infra/asr-nim.yaml`) using NIM Operator
+- Deployment script for ASR NIM (`scripts/deploy_asr_nim.sh`)
+- Separate `ASR_URI` and `TTS_URI` configuration for independent endpoints
+
 ### Changed
-### Fixed
-### Removed
+- **Gateway**: Now uses separate ASR and TTS endpoints (enables NIM migration)
+  - `ASR_URI`: Points to `asr-nim:50051` (Parakeet 1.1B Multilingual NIM)
+  - `TTS_URI`: Points to `riva-api:50051` (Riva SDK - TTS migration pending)
+- Gateway image versioned as `v1.0.0` for NIM architecture
+- ConfigMap updated with service endpoint configuration
+
+### Migration Status
+- [x] Phase 1: Deploy ASR NIM (parallel to Riva) ✅
+- [x] Phase 2: Gateway uses ASR NIM ✅
+- [ ] Phase 3: Deploy TTS NIM
+- [ ] Phase 4: Gateway uses TTS NIM
+- [ ] Phase 5: Remove old Riva
+- [ ] Phase 6: Tag v1.0.0 release
 
 ---
 

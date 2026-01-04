@@ -1,0 +1,28 @@
+USER-SUPPLIED VALUES:
+modelRepoGenerator:
+  modelDeployKey: dGx0X2VuY29kZQ==
+  modelDeployVolume:
+    size: 50Gi
+    storageClass: local-storage
+  ngcModelConfigs:
+    triton0:
+      enabled: false
+    tritonGroup0:
+      enabled: true
+      models:
+      - nvidia/riva/rmir_asr_parakeet_0-6b_en_us_str_thr:2.17.0
+      - nvidia/riva/rmir_tts_fastpitch_hifigan_en_us_ipa:2.17.0
+      replicaCount: 1
+ngcCredentials:
+  email: sagdesai@nvidia.com
+  password: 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
+persistentVolumeClaim:
+  size: 50Gi
+  storageClassName: local-storage
+  usePVC: true
+resources:
+  limits:
+    nvidia.com/gpu: 1
+service:
+  grpcPort: 50051
+  type: ClusterIP

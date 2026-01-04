@@ -8,6 +8,35 @@ This document outlines a step-by-step migration from the traditional Riva SDK de
 
 **Branch**: `feature/nim-migration`
 
+> 📖 **For detailed rationale and decision analysis, see [ADR-001: NIM Migration](../decisions/ADR-001-nim-migration.md)**
+
+---
+
+## Decision Summary
+
+### Why Migrate to NIMs?
+
+| Factor | Riva SDK (Current) | Riva NIMs (Target) | Winner |
+|--------|-------------------|-------------------|--------|
+| **Deployment Time** | 20-40 min (model optimization) | 5-10 min (pre-built) | ✅ NIM |
+| **Scaling** | ASR+TTS coupled | Independent | ✅ NIM |
+| **Model Quality** | Parakeet 600M (EN-only) | Parakeet 1.1B (25 languages) | ✅ NIM |
+| **Consistency** | Different from LLM | Same pattern as LLM NIM | ✅ NIM |
+
+**Decision**: Migrate to NIMs for simpler deployment, better models, and multi-language support.
+
+See [ADR-001](../decisions/ADR-001-nim-migration.md) for:
+- Full comparison of Riva SDK vs NIMs
+- Model comparison (Parakeet 600M vs 1.1B)
+- Code change examples
+- Risk analysis and mitigation strategies
+
+### Key Points
+
+- ✅ **API Compatible**: NIMs use same gRPC API - `riva.client` SDK works unchanged
+- ✅ **Hindi Ready**: Parakeet 1.1B supports 25 languages including Hindi
+- ✅ **Rollback Safe**: Keep old Riva running during migration, rollback = config change
+
 ---
 
 ## Current Architecture (Before)
@@ -77,13 +106,41 @@ This document outlines a step-by-step migration from the traditional Riva SDK de
 
 ---
 
-## NIM Container Information
+## NIM Operator
+
+All NIMs are managed using the **NVIDIA NIM Operator** via `NIMService` CRD. This provides:
+- Consistent deployment pattern across all NIMs
+- Built-in health checks and lifecycle management
+- Integration with Kubernetes autoscaling
+- Simplified storage and secret management
+
+### NIM Container Information
 
 | Service | Container Image | Port (gRPC) | Port (HTTP) |
 |---------|-----------------|-------------|-------------|
-| ASR | `nvcr.io/nim/nvidia/parakeet-1_1b-rnnt-multilingual-asr:latest` | 50051 | 9000 |
-| TTS | `nvcr.io/nim/nvidia/magpie-tts-multilingual:latest` | 50051 | 9000 |
-| LLM | `nvcr.io/nim/meta/llama-3.1-8b-instruct:latest` | 8000 | 8000 |
+| ASR | `nvcr.io/nim/nvidia/parakeet-1-1b-rnnt-multilingual:latest` | 50051 | 9000 |
+| TTS | `nvcr.io/nim/nvidia/fastpitch-hifigan-tts:latest` | 50051 | 9000 |
+| LLM | `nvcr.io/nim/meta/llama-3.1-8b-instruct:1.3.3` | 8000 | 8000 |
+
+### Existing NIM Operator Resources
+
+```bash
+# Check NIM Operator CRDs
+kubectl get crd | grep nim
+# nimcaches.apps.nvidia.com
+# nimpipelines.apps.nvidia.com  
+# nimservices.apps.nvidia.com
+
+# Check existing NIMServices
+kubectl get nimservices -n voice-workflow
+```
+
+### Required Secrets (already exist)
+
+| Secret | Purpose |
+|--------|---------|
+| `ngc-api` | NGC API key for model download |
+| `nvcrimagepullsecret` | Docker registry auth for nvcr.io |
 
 ---
 
@@ -96,6 +153,7 @@ This document outlines a step-by-step migration from the traditional Riva SDK de
 - [ ] Ensure NGC_API_KEY is set
 - [ ] Check GPU availability (need GPU 1 for ASR, GPU 2 for TTS)
 - [ ] Back up current Helm values
+- [ ] **[Optional but Recommended]** Setup MIG for autoscaling
 
 ```bash
 # Verify current setup
@@ -116,115 +174,112 @@ kubectl top pods -n voice-workflow
 
 **Duration**: ~1 hour
 
-### Step 1.1: Create ASR NIM Kubernetes Manifests
+### Step 1.1: Create ASR NIM using NIM Operator
+
+We use the `NIMService` CRD (same pattern as existing LLM NIM).
 
 Create `k8s/infra/asr-nim.yaml`:
 
 ```yaml
-# ASR NIM Deployment
-apiVersion: apps/v1
-kind: Deployment
+# ASR NIM Service - Using NIM Operator
+apiVersion: apps.nvidia.com/v1alpha1
+kind: NIMService
 metadata:
   name: asr-nim
   namespace: voice-workflow
   labels:
     app: asr-nim
+    component: speech
 spec:
+  # Container image
+  image:
+    repository: nvcr.io/nim/nvidia/parakeet-1-1b-rnnt-multilingual
+    tag: latest
+    pullPolicy: IfNotPresent
+    pullSecrets:
+      - nvcrimagepullsecret
+  
+  # NGC authentication (existing secret)
+  authSecret: ngc-api
+  
   replicas: 1
-  selector:
-    matchLabels:
-      app: asr-nim
-  template:
-    metadata:
-      labels:
-        app: asr-nim
-    spec:
-      containers:
-      - name: asr-nim
-        image: nvcr.io/nim/nvidia/parakeet-1_1b-rnnt-multilingual-asr:latest
-        env:
-        - name: NGC_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: ngc-api-key
-              key: NGC_API_KEY
-        - name: NIM_GRPC_API_PORT
-          value: "50051"
-        - name: NIM_HTTP_API_PORT
-          value: "9000"
-        ports:
-        - containerPort: 50051
-          name: grpc
-        - containerPort: 9000
-          name: http
-        resources:
-          limits:
-            nvidia.com/gpu: 1
-            memory: "16Gi"
-          requests:
-            memory: "8Gi"
-        volumeMounts:
-        - name: nim-cache
-          mountPath: /opt/nim/cache
-        - name: shm
-          mountPath: /dev/shm
-        readinessProbe:
-          exec:
-            command: ["/bin/grpc_health_probe", "-addr=:50051"]
-          initialDelaySeconds: 30
-          periodSeconds: 10
-        livenessProbe:
-          exec:
-            command: ["/bin/grpc_health_probe", "-addr=:50051"]
-          initialDelaySeconds: 60
-          periodSeconds: 30
-      volumes:
-      - name: nim-cache
-        persistentVolumeClaim:
-          claimName: asr-nim-cache-pvc
-      - name: shm
-        emptyDir:
-          medium: Memory
-          sizeLimit: 8Gi
-      imagePullSecrets:
-      - name: nvcr.io-secret
-      nodeSelector:
-        nvidia.com/gpu.product: NVIDIA-A100-SXM4-80GB
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: asr-nim
-  namespace: voice-workflow
-spec:
-  selector:
-    app: asr-nim
-  ports:
-  - name: grpc
-    port: 50051
-    targetPort: 50051
-  - name: http
-    port: 9000
-    targetPort: 9000
-  type: ClusterIP
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: asr-nim-cache-pvc
-  namespace: voice-workflow
-spec:
-  accessModes:
-    - ReadWriteOnce
-  storageClassName: local-storage
+  
+  # Environment variables
+  env:
+    - name: NIM_GRPC_API_PORT
+      value: "50051"
+    - name: NIM_HTTP_API_PORT
+      value: "9000"
+    - name: NIM_TAGS_SELECTOR
+      value: "mode=str"  # Streaming mode for real-time ASR
+    - name: NIM_CACHE_PATH
+      value: "/opt/nim/.cache"
+  
+  # Service exposure
+  expose:
+    service:
+      type: ClusterIP
+      port: 50051
+  
+  # GPU resources
   resources:
+    limits:
+      nvidia.com/gpu: "1"
     requests:
-      storage: 30Gi
+      memory: "8Gi"
+      cpu: "2"
+  
+  # Storage - uses existing PVC bound to PV on node001
+  storage:
+    pvc:
+      name: asr-nim-cache-pvc
+  
+  # Health probes
+  readinessProbe:
+    httpGet:
+      path: /v1/health/ready
+      port: 9000
+    initialDelaySeconds: 60
+    periodSeconds: 10
+  
+  startupProbe:
+    httpGet:
+      path: /v1/health/ready
+      port: 9000
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    failureThreshold: 60  # Allow 10 min for model loading
 ```
+
+**Note**: PVC `asr-nim-cache-pvc` should be bound to a PV on `node001` (where GPUs are).
 
 ### Step 1.2: Deploy ASR NIM
 
+Use the deployment script (handles secrets, validation, and monitoring):
+
 ```bash
+# Make sure NGC_API_KEY is exported
+export NGC_API_KEY='nvapi-...'
+
+# Run the deployment script
+./scripts/deploy_asr_nim.sh
+```
+
+The script will:
+1. ✅ Check prerequisites (kubectl, NGC_API_KEY, cluster connectivity)
+2. ✅ Create/update required secrets (ngc-api-key, nvcr.io-secret)
+3. ✅ Check GPU availability
+4. ✅ Apply the Kubernetes manifests
+5. ✅ Wait for deployment with real-time status
+6. ✅ Verify the deployment is healthy
+
+**Manual alternative** (if you prefer):
+
+```bash
+# Create secrets
+kubectl create secret generic ngc-api-key --from-literal=NGC_API_KEY="$NGC_API_KEY" -n voice-workflow
+kubectl create secret docker-registry nvcr.io-secret --docker-server=nvcr.io --docker-username='$oauthtoken' --docker-password="$NGC_API_KEY" -n voice-workflow
+
 # Deploy ASR NIM
 kubectl apply -f k8s/infra/asr-nim.yaml
 
@@ -708,15 +763,167 @@ kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
 
 ---
 
-## GPU Assignment Plan
+## GPU Resource Analysis & Sharing Options
 
+### Actual GPU Memory Requirements
+
+| Service | Model | VRAM Required | Full A100 (80GB) |
+|---------|-------|---------------|------------------|
+| ASR NIM | Parakeet 1.1B RNNT | ~5-6 GB | 7% utilization |
+| TTS NIM | Magpie Multilingual | ~3-4 GB | 5% utilization |
+| LLM NIM | Llama 3.1 8B | ~16-20 GB | 25% utilization |
+
+**Key Insight**: ASR + TTS combined need only ~10 GB. Using a full 80GB A100 per service is **extremely wasteful** (12% utilization).
+
+### GPU Sharing Options
+
+| Option | Description | Pros | Cons | Recommended |
+|--------|-------------|------|------|-------------|
+| **MIG** | Hardware partition A100 into isolated instances | Best isolation, guaranteed resources | Requires MIG-capable GPU, fixed partitions | ✅ Best for production |
+| **Time-Slicing** | K8s shares GPU via time multiplexing | Simple setup, flexible | No memory isolation, potential contention | ✅ Good for dev/staging |
+| **Separate GPUs** | One GPU per service | Simplest, no contention | Wasteful (12% utilization) | ❌ Not recommended |
+| **Co-location** | Run ASR+TTS in same pod | Most efficient | Coupled scaling, complex | ⚠️ Consider for v2 |
+
+### Recommended: MIG Configuration
+
+For A100 80GB, create MIG instances:
+
+```bash
+# Example MIG setup (run on GPU node)
+sudo nvidia-smi mig -cgi 19,19,19 -C  # Creates 3x ~20GB instances
+# Or for more granularity:
+sudo nvidia-smi mig -cgi 9,9,9,9,9,9,9 -C  # Creates 7x ~10GB instances
+```
+
+| MIG Instance | Size | Assignment |
+|--------------|------|------------|
+| mig-3g.40gb | 40GB | LLM NIM (Llama 3.1 8B) |
+| mig-1g.10gb | 10GB | ASR NIM (Parakeet 1.1B) |
+| mig-1g.10gb | 10GB | TTS NIM (Magpie) |
+
+### Recommended: Time-Slicing (Simpler Alternative)
+
+If MIG is not configured, use Kubernetes GPU time-slicing:
+
+```yaml
+# ConfigMap for NVIDIA device plugin (time-slicing)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nvidia-device-plugin-config
+  namespace: kube-system
+data:
+  config: |
+    version: v1
+    sharing:
+      timeSlicing:
+        resources:
+        - name: nvidia.com/gpu
+          replicas: 4  # Allow 4 pods to share each GPU
+```
+
+### GPU Assignment Plan
+
+#### Option C: Separate GPUs (Current Plan ✅)
 | GPU | Before Migration | After Migration |
 |-----|------------------|-----------------|
 | GPU 0 | LLM NIM (Llama 3.1 8B) | LLM NIM (Llama 3.1 8B) |
 | GPU 1 | Riva Server (ASR + TTS) | ASR NIM (Parakeet 1.1B) |
 | GPU 2 | Available (LLM replica) | TTS NIM (Magpie) |
 
-**Note**: If you only have 2 GPUs, ASR and TTS NIMs can potentially share GPU 1 using MIG or time-sharing.
+**Why this for now**: Simple, easy to debug, easy rollback. Optimize later with MIG.
+
+#### Option A: MIG with Shared GPU (Future Optimization)
+| GPU | Configuration | Services | Autoscaling |
+|-----|---------------|----------|-------------|
+| GPU 0 | Full (80GB) | LLM NIM | 1 replica (can use GPU 2 for more) |
+| GPU 1 | 7x 1g.10gb | ASR NIM + TTS NIM | ASR: 1-3, TTS: 1-3 |
+| GPU 2 | Free | Available | LLM replica or future |
+
+**Result**: 2 GPUs used, 1 GPU free, full autoscaling for ASR/TTS!
+
+#### Option B: Time-Slicing (Alternative)
+| GPU | Services | Notes |
+|-----|----------|-------|
+| GPU 0 | LLM NIM | Dedicated (high memory) |
+| GPU 1 | ASR NIM + TTS NIM | Shared via time-slicing (no isolation) |
+| GPU 2 | Free | Available |
+
+### Decision Matrix
+
+| Criteria | MIG | Time-Slicing | Separate GPUs |
+|----------|-----|--------------|---------------|
+| Setup Complexity | High | Medium | Low |
+| Resource Efficiency | ✅ Best | ✅ Good | ❌ Poor |
+| Isolation | ✅ Full | ⚠️ Partial | ✅ Full |
+| Latency Impact | None | Possible | None |
+| GPU Count Needed | 1 | 1-2 | 3 |
+
+### Current Recommendation
+
+**Phase 1 (This Migration)**: Use **Option C (Separate GPUs)** for simplicity.
+
+**Phase 2 (Future Optimization)**: Migrate to **Option A (MIG)** for better resource usage.
+
+**Rationale for phased approach**: 
+- Simpler debugging during migration (one change at a time)
+- Validates NIM functionality before adding MIG complexity
+- Easier rollback if issues arise
+- MIG optimization can be done as separate PR after migration is stable
+
+**After this migration completes**: Tag release as `v1.0.0` (major version - NIM architecture)
+
+### MIG + Autoscaling Setup
+
+With MIG, you can pre-create multiple GPU instances and let HPA scale pods into them:
+
+```
+GPU 0: Full GPU (80GB)  → LLM NIM (needs memory for batching)
+GPU 1: 7x 1g.10gb       → ASR NIM (1-3) + TTS NIM (1-3) + 1 spare
+GPU 2: Free (80GB)      → LLM replica or future services
+```
+
+**Total capacity:** 
+- ASR: 3 replicas max (using MIG instances 1-3)
+- TTS: 3 replicas max (using MIG instances 4-6)
+- 1 spare MIG instance for headroom
+- 1 full GPU free for scaling
+
+**Setup MIG:**
+```bash
+# On GPU node (requires sudo and GPU reset)
+sudo ./scripts/setup_mig.sh
+
+# Restart device plugin to discover MIG devices
+kubectl rollout restart daemonset nvidia-device-plugin-daemonset -n kube-system
+
+# Verify MIG resources available
+kubectl describe node <gpu-node> | grep nvidia.com/mig
+```
+
+**HPA Example for ASR NIM with MIG:**
+```yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: asr-nim-hpa
+  namespace: voice-workflow
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: asr-nim
+  minReplicas: 1
+  maxReplicas: 4  # Limited by MIG instances created
+  metrics:
+  - type: Pods
+    pods:
+      metric:
+        name: nvidia_gpu_utilization
+      target:
+        type: AverageValue
+        averageValue: "70"
+```
 
 ---
 
@@ -734,35 +941,42 @@ kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
 
 ## Timeline Estimate
 
-| Phase | Duration | Cumulative |
-|-------|----------|------------|
-| Pre-migration | 30 min | 30 min |
-| Phase 1 (ASR NIM deploy) | 1 hr | 1.5 hr |
-| Phase 2 (Gateway→ASR NIM) | 30 min | 2 hr |
-| Phase 3 (TTS NIM deploy) | 1 hr | 3 hr |
-| Phase 4 (Gateway→TTS NIM) | 30 min | 3.5 hr |
-| Phase 5 (Cleanup & validation) | 1 hr | 4.5 hr |
+| Phase | Duration | Cumulative | Description |
+|-------|----------|------------|-------------|
+| Pre-migration | 30 min | 30 min | Verify system, backup values |
+| Phase 1 | 1 hr | 1.5 hr | Deploy ASR NIM (parallel) |
+| Phase 2 | 30 min | 2 hr | Gateway → ASR NIM |
+| Phase 3 | 1 hr | 3 hr | Deploy TTS NIM (parallel) |
+| Phase 4 | 30 min | 3.5 hr | Gateway → TTS NIM |
+| Phase 5 | 1 hr | 4.5 hr | Cleanup old Riva |
+| **Phase 6** | 15 min | **4.75 hr** | **Tag v1.0.0 release** |
 
-**Total**: ~4-5 hours (can be spread across days)
+**Total**: ~5 hours (can be spread across days)
+
+**Future (Post v1.0.0)**:
+| Phase | Duration | Description |
+|-------|----------|-------------|
+| MIG Optimization | 2 hr | Setup MIG, consolidate to 2 GPUs |
 
 ---
 
 ## Files to Create/Modify
 
 ### New Files
-- [ ] `k8s/infra/asr-nim.yaml` - ASR NIM deployment
-- [ ] `k8s/infra/tts-nim.yaml` - TTS NIM deployment
-- [ ] `scripts/deploy_asr_nim.sh` - ASR NIM deploy script
-- [ ] `scripts/deploy_tts_nim.sh` - TTS NIM deploy script
+- [x] `k8s/infra/asr-nim.yaml` - ASR NIMService ✅ Created (uses NIM Operator)
+- [ ] `k8s/infra/tts-nim.yaml` - TTS NIMService (Phase 3)
+- [x] `scripts/deploy_asr_nim.sh` - ASR NIM deploy script ✅ Created
+- [ ] `scripts/deploy_tts_nim.sh` - TTS NIM deploy script (Phase 3)
+- [ ] `scripts/setup_mig.sh` - MIG configuration script (Future Phase - not created yet)
 
 ### Modified Files
-- [ ] `helm/voice-workflow/values.yaml` - Add ASR/TTS endpoints
-- [ ] `helm/voice-workflow/templates/configmap.yaml` - Add endpoint env vars
-- [ ] `services/voice-gateway/src/clients/asr.py` - Use configurable endpoint
-- [ ] `services/voice-gateway/src/clients/tts.py` - Use configurable endpoint
-- [ ] `services/voice-gateway/src/main.py` - Read endpoint config
-- [ ] `README.md` - Update architecture diagram
-- [ ] `docs/ROADMAP.md` - Add NIM migration phase
+- [ ] `helm/voice-workflow/values.yaml` - Add ASR/TTS endpoints (Phase 2)
+- [ ] `helm/voice-workflow/templates/configmap.yaml` - Add endpoint env vars (Phase 2)
+- [ ] `services/voice-gateway/src/clients/asr.py` - Use configurable endpoint (Phase 2)
+- [ ] `services/voice-gateway/src/clients/tts.py` - Use configurable endpoint (Phase 4)
+- [ ] `services/voice-gateway/src/main.py` - Read endpoint config (Phase 2)
+- [ ] `README.md` - Update architecture diagram (Phase 5)
+- [ ] `docs/ROADMAP.md` - Add NIM migration phase (Phase 5)
 
 ### Files to Remove (Phase 5)
 - [ ] `helm/riva-api/` - Old Riva Helm chart (archive, don't delete)
@@ -771,9 +985,120 @@ kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
 
 ---
 
+---
+
+## Phase 6: Release Tag & Documentation
+
+**Goal**: Tag the release and update documentation.
+
+**Duration**: ~15 minutes
+
+### Step 6.1: Final Validation
+
+```bash
+# Run full E2E test
+kubectl port-forward -n voice-workflow svc/voice-gateway-gateway 50051:50051 &
+cd voice-client && uv run test_mic_client.py
+
+# Run load test
+cd services/voice-gateway/tests/load
+python load_test.py --scenario medium --duration 120
+```
+
+### Step 6.2: Commit All Changes
+
+```bash
+cd /home/sagdesai/voice-voice-workflow
+git add .
+git commit -m "feat: Complete NIM migration for ASR and TTS
+
+- Migrated ASR from Riva SDK to Parakeet 1.1B NIM
+- Migrated TTS from Riva SDK to Magpie TTS NIM
+- Added deployment scripts for ASR/TTS NIMs
+- Updated gateway to use separate ASR/TTS endpoints
+- Removed old Riva deployment
+- Updated documentation
+
+BREAKING CHANGE: Riva SDK replaced with NIMs"
+```
+
+### Step 6.3: Create Release Tag
+
+```bash
+# Create annotated tag for major release
+git tag -a v1.0.0 -m "v1.0.0 - NIM Architecture
+
+Major release: Migrated from Riva SDK to NVIDIA NIMs
+
+Features:
+- ASR: Parakeet 1.1B Multilingual (25 languages)
+- TTS: Magpie Multilingual
+- LLM: Llama 3.1 8B (unchanged)
+- Independent scaling for ASR/TTS
+- Faster deployment (no model optimization phase)
+
+Breaking Changes:
+- Riva SDK deployment removed
+- Separate endpoints for ASR and TTS
+
+See docs/guides/NIM_MIGRATION_PLAN.md for details."
+
+# Push tag to remote
+git push origin v1.0.0
+git push origin feature/nim-migration
+```
+
+### Step 6.4: Merge to Main
+
+```bash
+# Create PR and merge
+git checkout main
+git merge feature/nim-migration
+git push origin main
+```
+
+### ✅ Phase 6 Final Checklist
+
+| Task | Status |
+|------|--------|
+| All E2E tests pass | [ ] |
+| Load test shows acceptable latency | [ ] |
+| All changes committed | [ ] |
+| Tag v1.0.0 created | [ ] |
+| Branch merged to main | [ ] |
+| Documentation updated | [ ] |
+
+---
+
+## Future Phase: MIG Optimization (Post v1.0.0)
+
+**Goal**: Optimize GPU usage with MIG for better resource utilization and autoscaling.
+
+**When to do this**: After v1.0.0 is stable in production.
+
+**Benefits**:
+- Run ASR + TTS on single GPU (free up GPU 2)
+- Enable autoscaling 1-3 replicas for each service
+- Better resource utilization (10GB vs 80GB per service)
+
+**See**: [GPU Resource Analysis](#gpu-resource-analysis--sharing-options) section and `scripts/setup_mig.sh`
+
+### MIG Migration Steps (Future)
+
+1. Schedule maintenance window (requires GPU workload restart)
+2. Run `scripts/setup_mig.sh` on GPU node
+3. Update ASR/TTS deployments to use `nvidia.com/mig-1g.10gb`
+4. Configure HPA for ASR/TTS with MIG
+5. Tag release as `v1.1.0`
+
+---
+
 ## Next Steps
 
-1. **Start Phase 1**: Create and deploy ASR NIM manifests
+1. **Start Phase 1**: Deploy ASR NIM
+   ```bash
+   ./scripts/deploy_asr_nim.sh
+   ```
 2. **Test thoroughly** before each phase transition
 3. **Document** any issues encountered
 4. **Update** this plan as needed
@@ -781,6 +1106,6 @@ kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
 Ready to start? Run:
 ```bash
 git checkout feature/nim-migration
-# Start with Phase 1...
+./scripts/deploy_asr_nim.sh
 ```
 

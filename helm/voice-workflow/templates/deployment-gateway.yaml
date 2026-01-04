@@ -55,8 +55,11 @@ spec:
               name: metrics
               protocol: TCP
           env:
-            - name: RIVA_URI
-              value: {{ .Values.gateway.env.rivaUri | quote }}
+            # Service endpoints (separate ASR and TTS for NIM migration)
+            - name: ASR_URI
+              value: {{ .Values.gateway.env.asrUri | quote }}
+            - name: TTS_URI
+              value: {{ .Values.gateway.env.ttsUri | quote }}
             - name: LLM_SERVICE_URL
               value: {{ .Values.gateway.env.nimUrl | quote }}
             # Graceful shutdown configuration

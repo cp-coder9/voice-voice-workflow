@@ -128,7 +128,8 @@ gateway:
   # ---------------------------------------------------------------------------
   # Container Image
   # ---------------------------------------------------------------------------
-  image: docker.io/sagdesai/voice-gateway:latest
+  # Use versioned tag for NIM migration (v1.0.0 = separate ASR/TTS endpoints)
+  image: docker.io/sagdesai/voice-gateway:v1.0.0
   imagePullPolicy: Always     # Always = pull latest (dev), IfNotPresent (prod)
   
   # ---------------------------------------------------------------------------
@@ -184,8 +185,17 @@ gateway:
   # Environment Variables (Service Discovery)
   # ---------------------------------------------------------------------------
   env:
-    # Riva ASR/TTS service endpoint (Kubernetes service DNS)
-    rivaUri: "riva-api:50051"
+    # ASR service endpoint (Kubernetes service DNS)
+    # Options:
+    #   - "riva-api:50051"  (old Riva SDK - before NIM migration)
+    #   - "asr-nim:50051"   (new ASR NIM - after Phase 2)
+    asrUri: "asr-nim:50051"
+    
+    # TTS service endpoint (Kubernetes service DNS)
+    # Options:
+    #   - "riva-api:50051"  (old Riva SDK - current)
+    #   - "tts-nim:50051"   (new TTS NIM - after Phase 4)
+    ttsUri: "riva-api:50051"
     
     # NIM LLM service endpoint (OpenAI-compatible API)
     nimUrl: "http://meta-llama3-8b-instruct:8000/v1"

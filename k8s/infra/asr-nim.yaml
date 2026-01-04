@@ -1,0 +1,101 @@
+# =============================================================================
+# ASR NIM Service - Using NIM Operator
+# =============================================================================
+# NVIDIA Parakeet 1.1B RNNT Multilingual ASR
+# Supports 25 languages with high accuracy
+#
+# This uses the NIM Operator (NIMService CRD) for consistent management
+# with other NIMs in the cluster.
+#
+# Deploy: kubectl apply -f k8s/infra/asr-nim.yaml
+# Status: kubectl get nimservice asr-nim -n voice-workflow
+# Logs:   kubectl logs -l app=asr-nim -n voice-workflow -f
+# =============================================================================
+---
+apiVersion: apps.nvidia.com/v1alpha1
+kind: NIMService
+metadata:
+  name: asr-nim
+  namespace: voice-workflow
+  labels:
+    app: asr-nim
+    component: speech
+spec:
+  # Container image
+  image:
+    repository: nvcr.io/nim/nvidia/parakeet-1-1b-rnnt-multilingual
+    tag: latest
+    pullPolicy: IfNotPresent
+    pullSecrets:
+      - nvcrimagepullsecret
+  
+  # NGC authentication
+  authSecret: ngc-api
+  
+  # Replicas
+  replicas: 1
+  
+  # Environment variables
+  env:
+    - name: NIM_GRPC_API_PORT
+      value: "50051"
+    - name: NIM_HTTP_API_PORT
+      value: "9000"
+    - name: NIM_TAGS_SELECTOR
+      value: "mode=str"  # Streaming mode for real-time ASR
+    - name: NIM_CACHE_PATH
+      value: "/opt/nim/.cache"
+  
+  # Service exposure - gRPC API port
+  expose:
+    service:
+      type: ClusterIP
+      port: 50051
+  
+  # GPU resources
+  resources:
+    limits:
+      nvidia.com/gpu: "1"
+    requests:
+      memory: "8Gi"
+      cpu: "2"
+  
+  # Storage - reuse existing PVC
+  storage:
+    pvc:
+      name: asr-nim-cache-pvc
+  
+  # Health probes - use HTTP port 9000 (not gRPC port 50051)
+  # The ASR NIM exposes HTTP health endpoints on port 9000
+  livenessProbe:
+    enabled: true
+    probe:
+      httpGet:
+        path: /v1/health/live
+        port: 9000
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      failureThreshold: 3
+  readinessProbe:
+    enabled: true
+    probe:
+      httpGet:
+        path: /v1/health/ready
+        port: 9000
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      failureThreshold: 3
+  startupProbe:
+    enabled: true
+    probe:
+      httpGet:
+        path: /v1/health/ready
+        port: 9000
+      initialDelaySeconds: 60
+      periodSeconds: 10
+      failureThreshold: 120
+
+  # Autoscaling (disabled for now, enable with MIG later)
+  scale:
+    hpa:
+      maxReplicas: 0  # Disabled

@@ -1,25 +1,18 @@
 #!/bin/bash
 # =============================================================================
-# Deploy TTS NIM (FastPitch + HiFiGAN) - Using NIM Operator
+# Deploy TTS NIM (Magpie TTS Multilingual) - Using NIM Operator
 # =============================================================================
-# Part of NIM Migration - Phase 3
-#
 # This script uses the NIM Operator (NIMService CRD) for deployment.
 # IDEMPOTENT - safe to run multiple times.
-#
-# ⚠️  WARNING: This will remove the old Riva deployment to free up GPU!
-#              TTS will be briefly unavailable during migration.
 #
 # Prerequisites:
 #   - kubectl configured with cluster access
 #   - NIM Operator installed (nimservices.apps.nvidia.com CRD)
 #   - Secrets: ngc-api, nvcrimagepullsecret (already exist)
-#   - ASR NIM already deployed and gateway using it
+#   - PVC: tts-nim-cache-pvc bound to PV on node001
 #
 # Usage: 
 #   ./scripts/deploy_tts_nim.sh
-#
-# See: docs/guides/NIM_MIGRATION_PLAN.md
 # =============================================================================
 set -e
 
@@ -36,8 +29,8 @@ NAMESPACE="voice-workflow"
 MANIFEST_PATH="$PROJECT_ROOT/k8s/infra/tts-nim.yaml"
 
 echo "=============================================="
-echo "  TTS NIM Deployment (Phase 3)"
-echo "  FastPitch + HiFiGAN TTS"
+echo "  TTS NIM Deployment"
+echo "  Magpie TTS Multilingual"
 echo "  Using NIM Operator (NIMService CRD)"
 echo "=============================================="
 echo ""
@@ -101,41 +94,23 @@ echo "   Total GPUs: ${GPU_COUNT:-0}"
 echo "   GPUs in use: ${GPU_USED:-0}"
 echo "   Available: $((${GPU_COUNT:-0} - ${GPU_USED:-0}))"
 
-# Check if we need to remove old Riva
-RIVA_EXISTS=$(kubectl get deployment riva-api -n "$NAMESPACE" 2>/dev/null && echo "yes" || echo "no")
-
-if [ "$((${GPU_COUNT:-0} - ${GPU_USED:-0}))" -lt 1 ] && [ "$RIVA_EXISTS" == "yes" ]; then
+if [ "$((${GPU_COUNT:-0} - ${GPU_USED:-0}))" -lt 1 ]; then
     echo ""
-    echo -e "${YELLOW}   ⚠️  No free GPUs. Will remove old Riva deployment to free GPU.${NC}"
-    REMOVE_RIVA=true
-else
-    REMOVE_RIVA=false
+    echo -e "${YELLOW}   ⚠️  No free GPUs available. TTS NIM requires 1 GPU.${NC}"
+    echo -e "${YELLOW}       Scale down other workloads to free up a GPU.${NC}"
 fi
 
 echo ""
 
 # =============================================================================
-# Step 3: Remove Old Riva (if needed)
+# Step 3: Check existing TTS NIM deployment
 # =============================================================================
-echo -e "${YELLOW}[3/7] Handling old Riva deployment...${NC}"
+echo -e "${YELLOW}[3/7] Checking existing TTS NIM...${NC}"
 
-if [ "$REMOVE_RIVA" == "true" ]; then
-    echo -e "${YELLOW}   ⚠️  Removing old Riva deployment (TTS briefly unavailable)...${NC}"
-    
-    # Scale down Riva to free GPU
-    kubectl scale deployment riva-api -n "$NAMESPACE" --replicas=0 2>/dev/null || true
-    
-    # Wait for pod to terminate
-    echo "   Waiting for Riva pod to terminate..."
-    kubectl wait --for=delete pod -l app.kubernetes.io/name=riva-api -n "$NAMESPACE" --timeout=60s 2>/dev/null || true
-    
-    echo -e "${GREEN}   ✅ Old Riva stopped - GPU freed${NC}"
+if kubectl get nimservice tts-nim -n "$NAMESPACE" &> /dev/null; then
+    echo "   TTS NIM already deployed - will update"
 else
-    if [ "$RIVA_EXISTS" == "yes" ]; then
-        echo "   Old Riva exists but GPU is available - keeping it for now"
-    else
-        echo "   ✅ No old Riva deployment found"
-    fi
+    echo "   ✅ TTS NIM not yet deployed - will create"
 fi
 
 echo ""

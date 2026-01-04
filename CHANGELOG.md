@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **NIM Migration**: Complete migration from Riva SDK to NVIDIA NIMs
+- **NIM Migration Complete**: Migrated from Riva SDK to full NIM stack
   - See [ADR-001: NIM Migration](docs/decisions/ADR-001-nim-migration.md)
   - See [NIM Migration Plan](docs/guides/NIM_MIGRATION_PLAN.md)
 - ASR NIM deployment (`k8s/infra/asr-nim.yaml`) - Parakeet 1.1B Multilingual
@@ -16,20 +16,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deployment scripts (`scripts/deploy_asr_nim.sh`, `scripts/deploy_tts_nim.sh`)
 - Separate `ASR_URI` and `TTS_URI` configuration for independent endpoints
 - Storage manifests for NIM cache (`k8s/infra/00-namespace-pvc.yaml`)
+- Gateway README (`services/voice-gateway/README.md`)
 
 ### Changed
 - **Gateway**: Now uses full NIM stack (no Riva SDK dependency)
   - `ASR_URI`: `asr-nim:50051` (Parakeet 1.1B - 25 languages)
   - `TTS_URI`: `tts-nim:50051` (Magpie Multilingual)
 - Gateway image versioned as `v1.0.0` for NIM architecture
+- Updated all documentation to reflect NIM architecture
 - ConfigMap updated with service endpoint configuration
+
+### Removed
+- **Old Riva SDK deployment**:
+  - Deleted `scripts/deploy_riva.sh`
+  - Deleted `k8s/infra/riva-values.yaml`
+  - Deleted `helm/riva-api/` Helm chart
+- Removed stale Riva references from documentation
 
 ### Migration Status
 - [x] Phase 1: Deploy ASR NIM ✅
 - [x] Phase 2: Gateway uses ASR NIM ✅
 - [x] Phase 3: Deploy TTS NIM ✅
 - [x] Phase 4: Gateway uses TTS NIM ✅
-- [ ] Phase 5: Remove old Riva, final validation
+- [x] Phase 5: Cleanup old Riva, documentation ✅
 - [ ] Phase 6: Tag v1.0.0 release
 
 ---

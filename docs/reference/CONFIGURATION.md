@@ -76,8 +76,11 @@ The `LLM_MAX_TOKENS` setting significantly impacts performance. Use the Grafana 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RIVA_URI` | `riva-api:50051` | Riva gRPC endpoint |
-| `LLM_SERVICE_URL` | `http://meta-llama3-8b-instruct:8000/v1` | NIM endpoint |
+| `ASR_URI` | `asr-nim:50051` | ASR NIM gRPC endpoint (Parakeet 1.1B) |
+| `TTS_URI` | `tts-nim:50051` | TTS NIM gRPC endpoint (Magpie TTS) |
+| `LLM_SERVICE_URL` | `http://meta-llama3-8b-instruct:8000/v1` | LLM NIM HTTP endpoint |
+
+> **Note**: `RIVA_URI` is deprecated. Use `ASR_URI` and `TTS_URI` for independent endpoint configuration.
 
 ### Runtime Settings
 

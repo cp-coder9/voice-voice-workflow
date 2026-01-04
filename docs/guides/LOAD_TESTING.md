@@ -419,7 +419,7 @@ TestScenario.BREAKPOINT: {
 ### Extended Endurance Testing
 
 Catch issues that only appear over time:
-- **Memory leaks** in gateway, Riva, or NIM services
+- **Memory leaks** in gateway or NIM services
 - **Connection leaks** in gRPC channels
 - **GPU memory fragmentation**
 
@@ -452,9 +452,9 @@ Test individual services to identify bottlenecks:
 
 | Component | Test Type | Goal |
 |-----------|-----------|------|
-| ASR only | Direct Riva load | Transcription throughput |
+| ASR only | Direct ASR NIM load | Transcription throughput |
 | LLM only | Direct NIM load | Token generation rate |
-| TTS only | Direct Riva TTS | Synthesis throughput |
+| TTS only | Direct TTS NIM load | Synthesis throughput |
 | Gateway (mocked) | Mock backends | Gateway scalability |
 
 ### Multi-Language Load Testing

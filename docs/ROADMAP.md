@@ -10,19 +10,38 @@
 ### Phase 2: Core Components ✅
 
 - [x] Gateway Skeleton (gRPC server)
-- [x] ASR Integration (Riva client)
+- [x] ASR Integration (NIM client)
 - [x] LLM Integration (NIM/OpenAI client)
-- [x] TTS Integration (Riva client)
+- [x] TTS Integration (NIM client)
 - [x] End-to-End Logic (pipeline wired)
 
 ### Phase 3: Kubernetes Deployment ✅
 
 - [x] NIM Operator Setup
 - [x] Deploy LLM NIM (`meta/llama-3.1-8b-instruct`)
-- [x] Deploy Riva (Parakeet ASR + FastPitch TTS)
+- [x] Deploy ASR NIM (Parakeet 1.1B Multilingual)
+- [x] Deploy TTS NIM (Magpie TTS Multilingual)
 - [x] Containerize Gateway (`docker.io/sagdesai/voice-gateway`)
 - [x] Gateway Helm Chart
 - [x] E2E Test Verified
+
+### Phase 3.7: NIM Migration ✅ (2026-01-04)
+
+**Goal**: Migrate from Riva SDK to full NIM stack for simpler deployment and better models.
+
+- [x] Deploy ASR NIM (Parakeet 1.1B - 25 languages)
+- [x] Deploy TTS NIM (Magpie Multilingual)
+- [x] Update gateway to use separate ASR/TTS endpoints
+- [x] Remove old Riva SDK deployment
+- [x] Update documentation
+
+**Benefits**:
+- Faster deployment (5-10 min vs 20-40 min)
+- Better models (Parakeet 1.1B vs 600M)
+- Multilingual support (25 languages)
+- Independent scaling (ASR/TTS decoupled)
+
+See [NIM Migration Plan](guides/NIM_MIGRATION_PLAN.md) for details.
 
 ### Phase 3.5: Production Hardening ✅ (2025-12-24)
 
@@ -101,7 +120,7 @@
 **Infrastructure**: 
 - 2 nodes (1 master, 1 worker)
 - 3x NVIDIA A100 80GB GPUs on worker node
-- GPU 0: LLM primary, GPU 1: Riva ASR/TTS, GPU 2: LLM replica (available)
+- GPU 0: LLM NIM, GPU 1: ASR NIM, GPU 2: TTS NIM
 
 **Scaling Metrics**:
 | Component | Primary Metric | Threshold | Why |
@@ -406,11 +425,11 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 
 | Component | Status | Notes |
 |-----------|--------|-------|
-| ASR Streaming | ✅ Working | Riva Parakeet, 16kHz, en-US |
-| LLM Generation | ✅ Working | Llama 3.1 8B via NIM |
-| TTS Streaming | ✅ Working | FastPitch + HiFiGAN |
+| ASR NIM | ✅ Working | Parakeet 1.1B, 25 languages |
+| LLM NIM | ✅ Working | Llama 3.1 8B |
+| TTS NIM | ✅ Working | Magpie TTS Multilingual |
 | Gateway | ✅ Working | Python async gRPC |
-| K8s Deployment | ✅ Working | Helm chart, all best practices |
+| K8s Deployment | ✅ Working | Helm chart, NIM Operator |
 | Security | ✅ Working | Non-root, read-only FS, secrets |
 | Mac Client | ✅ Working | PyAudio test client |
 
@@ -451,7 +470,7 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 | 0.4.0 | 2025-12-25 | Load testing framework, benchmarks |
 | 0.4.5 | 2025-12-29 | Breakpoint & GPU saturation testing |
 | 0.5.0 | 2025-12-30 | HPA with Custom Metrics (Prometheus Adapter) |
-| 0.5.1 | 2025-12-30 | Token Usage & Optimization dashboard, recording rules |
-| 0.6.0 | TBD | Testing expansion (endurance, isolation) |
-| 1.0.0 | TBD | Production release |
+| 0.5.1 | 2025-12-30 | Token Usage & Optimization dashboard |
+| 0.6.0 | 2025-12-31 | LLM parameter optimization |
+| **1.0.0** | **2026-01-04** | **Full NIM stack (Parakeet 1.1B + Magpie TTS)** |
 

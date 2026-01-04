@@ -41,26 +41,27 @@ ssh -L 3001:localhost:3000 -L 9091:localhost:9090 user@server-ip
 │  ┌────────────────────────────────────────────────────────────────────────┐ │
 │  │                    Voice Workflow Namespace                             │ │
 │  │                                                                         │ │
-│  │  ┌─────────────────────┐      ┌─────────────────────┐                  │ │
-│  │  │   Voice Gateway     │      │    Riva (Triton)    │                  │ │
-│  │  │   :50051 (gRPC)     │      │    :50051 (gRPC)    │                  │ │
-│  │  │   :8080 (metrics)   │      │    :8002 (metrics)  │                  │ │
-│  │  └─────────────────────┘      └─────────────────────┘                  │ │
-│  │             │                           │                               │ │
-│  │             └───────────────────────────┘                               │ │
-│  │                         │                                               │ │
-│  └─────────────────────────┼───────────────────────────────────────────────┘ │
-│                            │                                                 │
-│  ┌─────────────────────────┼───────────────────────────────────────────────┐ │
-│  │  Prometheus Namespace   │                                               │ │
-│  │  (kube-prometheus-stack)│                                               │ │
-│  │                         ▼                                               │ │
+│  │  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐      │ │
+│  │  │  Voice Gateway   │  │    ASR NIM       │  │    TTS NIM       │      │ │
+│  │  │  :50051 (gRPC)   │  │  :50051 (gRPC)   │  │  :50051 (gRPC)   │      │ │
+│  │  │  :8080 (metrics) │  │  :9000 (HTTP)    │  │  :9000 (HTTP)    │      │ │
+│  │  └──────────────────┘  └──────────────────┘  └──────────────────┘      │ │
+│  │           │                     │                     │                │ │
+│  │           └─────────────────────┼─────────────────────┘                │ │
+│  │                                 │                                       │ │
+│  │                    ┌────────────┴───────────┐                          │ │
+│  │                    │      LLM NIM           │                          │ │
+│  │                    │  :8000 (HTTP/v1)       │                          │ │
+│  │                    └────────────────────────┘                          │ │
+│  └────────────────────────────────────────────────────────────────────────┘ │
+│                                                                              │
+│  ┌────────────────────────────────────────────────────────────────────────┐ │
+│  │  Prometheus Namespace (kube-prometheus-stack)                           │ │
+│  │                                                                         │ │
 │  │  ┌─────────────────┐   ┌─────────────────┐   ┌─────────────────┐       │ │
 │  │  │   Prometheus    │◄──│  DCGM Exporter  │   │    Grafana      │       │ │
 │  │  │   :9090         │   │  (GPU metrics)  │   │    :3000        │       │ │
-│  │  └────────┬────────┘   └─────────────────┘   └────────┬────────┘       │ │
-│  │           │                                           │                │ │
-│  │           └───────────────────────────────────────────┘                │ │
+│  │  └─────────────────┘   └─────────────────┘   └─────────────────┘       │ │
 │  └────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -115,19 +116,6 @@ Since **DCGM is already integrated** in your cluster, these metrics are availabl
 | `DCGM_FI_DEV_GPU_TEMP` | GPU temperature (°C) |
 | `DCGM_FI_PROF_GR_ENGINE_ACTIVE` | Graphics engine active time |
 | `DCGM_FI_PROF_SM_ACTIVE` | SM active time |
-
-### Riva/Triton Metrics (port 8002)
-
-Riva exposes Triton metrics automatically:
-
-| Metric | Description |
-|--------|-------------|
-| `nv_inference_request_success` | Successful inference requests |
-| `nv_inference_request_failure` | Failed inference requests |
-| `nv_inference_exec_count` | Inference execution count |
-| `nv_inference_request_duration_us` | Request duration (microseconds) |
-| `nv_inference_queue_duration_us` | Queue wait time (microseconds) |
-| `nv_gpu_utilization` | GPU utilization from Triton |
 
 ### NIM LLM Metrics (port 8000/v1/metrics)
 

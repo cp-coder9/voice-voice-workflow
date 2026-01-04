@@ -57,9 +57,11 @@ Track all latency/accuracy experiments against the v0.5.1 baseline.
 
 | Component | Model | Deployment |
 |-----------|-------|------------|
-| ASR | Riva Parakeet | K8s (tritongroup0) |
-| LLM | Llama 3.1 8B (NIM) | K8s (meta-llama3-8b-instruct) |
-| TTS | FastPitch + HiFiGAN | K8s (riva-api) |
+| ASR | Parakeet 1.1B NIM | K8s (asr-nim) |
+| LLM | Llama 3.1 8B NIM | K8s (meta-llama3-8b-instruct) |
+| TTS | Magpie TTS NIM | K8s (tts-nim) |
+
+> **Note**: Prior to v1.0.0, ASR/TTS used Riva SDK (Parakeet 600M + FastPitch).
 
 ### Token Metrics Architecture
 
@@ -363,10 +365,11 @@ Grafana dashboard "🪙 Token Usage & Optimization (Source: NIM Metrics)" panels
 - **Branch**: `experiment/speculative-decoding`
 - **Risk**: May need model support
 
-### 2. Whisper vs Riva ASR
+### 2. Whisper vs Parakeet ASR
 - **Hypothesis**: Whisper may have better accuracy for accents
 - **Branch**: `experiment/whisper-asr`
 - **Risk**: Whisper may have higher latency
+- **Note**: Current stack uses Parakeet 1.1B NIM
 
 ### 3. Smaller LLM (3B / Quantized)
 - **Hypothesis**: Faster inference, may trade accuracy
@@ -378,8 +381,8 @@ Grafana dashboard "🪙 Token Usage & Optimization (Source: NIM Metrics)" panels
 - **Branch**: `experiment/early-llm-start`
 - **Risk**: May get partial/incorrect transcripts
 
-### 5. TTS Model Comparison
-- **Hypothesis**: Alternative TTS may be faster
-- **Branch**: `experiment/tts-comparison`
-- **Risk**: Voice quality differences
+### 5. TTS Voice Comparison
+- **Hypothesis**: Different Magpie TTS voices may have better quality
+- **Branch**: `experiment/tts-voice`
+- **Note**: Current stack uses Magpie TTS NIM (multilingual)
 

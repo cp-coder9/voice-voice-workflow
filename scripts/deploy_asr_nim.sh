@@ -6,7 +6,7 @@
 #
 # This script uses the NIM Operator (NIMService CRD) for deployment.
 # IDEMPOTENT - safe to run multiple times.
-# Deploys ASR NIM ALONGSIDE existing Riva (no disruption).
+# Deploys ASR NIM using NIM Operator (NIMService CRD).
 #
 # Prerequisites:
 #   - kubectl configured with cluster access
@@ -195,11 +195,7 @@ echo ""
 echo "  3. Test ASR NIM (port-forward first):"
 echo "     kubectl port-forward svc/asr-nim 50052:50051 -n $NAMESPACE &"
 echo ""
-echo "  4. Verify existing Riva still works:"
-echo "     Run E2E test to confirm no disruption"
-echo ""
-echo "  5. When ready, proceed to Phase 2:"
-echo "     Update gateway to use ASR NIM"
-echo "     See: docs/guides/NIM_MIGRATION_PLAN.md"
+echo "  4. E2E Test:"
+echo "     See docs/guides/CLIENT_SETUP.md for testing instructions"
 echo ""
 

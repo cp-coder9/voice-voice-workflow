@@ -32,7 +32,7 @@ read
 # 3. Clear stale PV claimRefs (for re-deployments)
 # This allows PVCs to bind to PVs that were previously released
 echo "🔄 Clearing stale PV claimRefs (if any)..."
-for PV in nim-voice-pv riva-voice-pv asr-nim-pv; do
+for PV in nim-voice-pv riva-voice-pv asr-nim-pv tts-nim-pv; do
     if kubectl get pv "$PV" &>/dev/null; then
         PV_STATUS=$(kubectl get pv "$PV" -o jsonpath='{.status.phase}')
         if [ "$PV_STATUS" = "Released" ]; then

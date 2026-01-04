@@ -1,13 +1,14 @@
 # Deployment Guide
 
-Complete guide for deploying the Voice-to-Voice Workflow on Kubernetes.
+Complete guide for deploying the Voice-to-Voice Workflow on Kubernetes using NVIDIA NIMs.
 
 ## Prerequisites
 
-- **Kubernetes**: Cluster with NVIDIA GPU support
+- **Kubernetes**: Cluster with NVIDIA GPU support (A100 recommended)
+- **NIM Operator**: Installed on cluster (`kubectl get crd nimservices.apps.nvidia.com`)
 - **Helm**: v3.x installed
 - **NGC API Key**: Get from [NGC](https://ngc.nvidia.com/)
-- **uv**: Python package manager (for building)
+- **uv**: Python package manager (for building gateway)
 
 ```bash
 # Install uv
@@ -17,54 +18,96 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 export NGC_API_KEY='nvapi-...'
 ```
 
+## Architecture Overview
+
+```
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│   ASR NIM   │     │   LLM NIM   │     │   TTS NIM   │
+│ Parakeet    │     │ Llama 3.1   │     │  Magpie     │
+│   1.1B      │     │    8B       │     │   TTS       │
+│  (GPU 1)    │     │  (GPU 0)    │     │  (GPU 2)    │
+└──────┬──────┘     └──────┬──────┘     └──────┬──────┘
+       │                   │                   │
+       └───────────────────┼───────────────────┘
+                           │
+                    ┌──────┴──────┐
+                    │   Gateway   │
+                    │  (No GPU)   │
+                    └─────────────┘
+```
+
 ## Deployment Steps
 
-### Step 1: Deploy Infrastructure
-
-Deploy namespace, PVCs, and LLM NIM:
+### Step 1: Deploy Storage and Namespace
 
 ```bash
-./scripts/deploy_infra.sh
+kubectl apply -f k8s/infra/00-namespace-pvc.yaml
 ```
 
 This creates:
 - `voice-workflow` namespace
-- Persistent volumes for model caching
-- NGC secrets for image pulling
-- LLM NIM deployment (Llama 3.1 8B)
+- Persistent volumes for NIM model caching on GPU node
+- Storage claims for ASR, TTS, and LLM NIMs
 
-**Wait time**: 5-15 minutes for NIM to download and start.
-
-### Step 2: Deploy Riva (ASR/TTS)
+### Step 2: Create NGC Secrets
 
 ```bash
-./scripts/deploy_riva.sh
+# Create NGC API secret
+kubectl create secret generic ngc-api \
+  --from-literal=NGC_API_KEY="$NGC_API_KEY" \
+  -n voice-workflow
+
+# Create image pull secret
+kubectl create secret docker-registry nvcrimagepullsecret \
+  --docker-server=nvcr.io \
+  --docker-username='$oauthtoken' \
+  --docker-password="$NGC_API_KEY" \
+  -n voice-workflow
 ```
 
-This deploys:
-- Riva ASR (Parakeet 0.6B)
-- Riva TTS (FastPitch + HiFiGAN)
+### Step 3: Deploy NIMs
 
-**Wait time**: 20-40 minutes (first deployment downloads and optimizes models).
-
-### Step 3: Build and Deploy Gateway
+#### Option A: Using Scripts (Recommended)
 
 ```bash
-# Set your container registry and image tag
-export REGISTRY=docker.io/sagdesai    # Required: your container registry
-export IMAGE_TAG=latest               # Optional: defaults to 'latest'
+# Deploy ASR NIM (Parakeet 1.1B - 25 languages)
+./scripts/deploy_asr_nim.sh
+
+# Deploy TTS NIM (Magpie Multilingual)
+./scripts/deploy_tts_nim.sh
+
+# Deploy LLM NIM
+kubectl apply -f k8s/infra/nim-llm.yaml
+```
+
+#### Option B: Manual Deployment
+
+```bash
+kubectl apply -f k8s/infra/asr-nim.yaml
+kubectl apply -f k8s/infra/tts-nim.yaml
+kubectl apply -f k8s/infra/nim-llm.yaml
+```
+
+**Wait time**: 
+- LLM NIM: 5-10 minutes (model download)
+- ASR NIM: 5-10 minutes
+- TTS NIM: 10-20 minutes (TensorRT engine build on first run)
+
+### Step 4: Build and Deploy Gateway
+
+```bash
+# Set your container registry
+export REGISTRY=docker.io/yourusername
+export IMAGE_TAG=v1.0.0
 
 # Build and push container image
 ./scripts/build_gateway.sh
 
-# Deploy to Kubernetes (uses same REGISTRY and IMAGE_TAG)
+# Deploy to Kubernetes
 ./scripts/deploy_gateway.sh
 ```
 
-> **Note**: Both scripts read `REGISTRY` and `IMAGE_TAG` from environment variables.
-> The image will be: `$REGISTRY/voice-gateway:$IMAGE_TAG`
-
-### Step 4: Verify Deployment
+### Step 5: Verify Deployment
 
 ```bash
 # Check all pods
@@ -72,213 +115,108 @@ kubectl get pods -n voice-workflow
 
 # Expected output:
 # NAME                                       READY   STATUS    AGE
+# asr-nim-xxx                                1/1     Running   ...
+# tts-nim-xxx                                1/1     Running   ...
 # meta-llama3-8b-instruct-xxx                1/1     Running   ...
-# riva-api-xxx                               1/1     Running   ...
-# tritongroup0-xxx                           1/1     Running   ...
 # voice-gateway-gateway-xxx                  1/1     Running   ...
+
+# Check NIMService status
+kubectl get nimservice -n voice-workflow
 
 # Check gateway logs
 kubectl logs -n voice-workflow -l app=voice-gateway
 ```
 
-### Step 5: Setup Observability (Recommended)
-
-Enable Prometheus metrics scraping for full dashboard visibility:
+### Step 6: Setup Observability (Recommended)
 
 ```bash
 ./scripts/setup_observability.sh
 ```
 
-This creates:
-- **Voice Gateway ServiceMonitor** - Scrapes gateway metrics (latency, requests, errors)
-- **NIM LLM ServiceMonitor** - Scrapes token metrics (prompt/completion tokens, TTFT)
-- **Prometheus recording rules** - Pre-computed metrics for dashboards
-
-> **Important**: Without this step, Grafana dashboards will show blank/zero values for NIM token metrics.
-
-**Manual setup** (if script fails):
-```bash
-kubectl apply -f k8s/observability/voice-gateway-servicemonitor.yaml
-kubectl apply -f k8s/observability/nim-servicemonitor.yaml
-kubectl apply -f k8s/observability/prometheus-rules.yaml
-```
-
-**Verify metrics are being scraped**:
-```bash
-# Check ServiceMonitors exist
-kubectl get servicemonitor -n prometheus | grep -E "voice|nim"
-
-# Expected output:
-# nim-llm-monitor          ...
-# voice-gateway-monitor    ...
-```
+This creates ServiceMonitors and recording rules for Prometheus.
 
 ---
 
-## Reference
+## Service Endpoints
 
-### Kubernetes Resources
+| Service | Endpoint | Port | Protocol |
+|---------|----------|------|----------|
+| ASR NIM | `asr-nim` | 50051 | gRPC |
+| TTS NIM | `tts-nim` | 50051 | gRPC |
+| LLM NIM | `meta-llama3-8b-instruct` | 8000 | HTTP |
+| Gateway | `voice-gateway-gateway` | 50051 | gRPC |
 
-| Resource | Name | Purpose |
-|----------|------|---------|
-| Deployment | `voice-gateway-gateway` | Gateway pods |
-| Service | `voice-gateway-gateway` | ClusterIP (50051) |
-| ConfigMap | `voice-gateway-config` | Runtime config |
-| PDB | `voice-gateway-gateway-pdb` | Disruption protection |
-| Secret | `voice-gateway-secrets` | Credentials (optional) |
+---
 
-### Resource Requirements
+## Resource Requirements
 
-| Component | CPU Request | CPU Limit | Memory Request | Memory Limit | GPU |
-|-----------|-------------|-----------|----------------|--------------|-----|
-| Gateway | 50m | 500m | 128Mi | 512Mi | - |
-| LLM NIM | - | - | - | - | 1 |
-| Riva | - | - | - | - | 1 |
+| Component | CPU Request | Memory Request | GPU | VRAM |
+|-----------|-------------|----------------|-----|------|
+| ASR NIM | 2 | 8Gi | 1 | ~6GB |
+| TTS NIM | 2 | 8Gi | 1 | ~8GB |
+| LLM NIM | - | - | 1 | ~20GB |
+| Gateway | 50m | 128Mi | - | - |
 
-### Health Checks
-
-| Probe | Type | Port | Delay | Period |
-|-------|------|------|-------|--------|
-| Liveness | TCP | 50051 | 15s | 30s |
-| Readiness | TCP | 50051 | 5s | 10s |
+**Total**: 3x NVIDIA A100 GPUs recommended
 
 ---
 
 ## Troubleshooting
 
-### Pods not starting
+### NIMs not starting
 
 ```bash
-# Check pod events
-kubectl describe pod -n voice-workflow -l app=voice-gateway
+# Check NIMService status
+kubectl get nimservice -n voice-workflow
 
-# Check resource availability
-kubectl top nodes
+# Check pod events
+kubectl describe pod -l app.kubernetes.io/name=asr-nim -n voice-workflow
+
+# Check logs
+kubectl logs -l app.kubernetes.io/name=asr-nim -n voice-workflow
 ```
 
-### Gateway can't connect to Riva/NIM
+### GPU not available
+
+```bash
+# Check GPU resources
+kubectl describe node <gpu-node> | grep nvidia.com/gpu
+
+# Check GPU pods
+kubectl get pods -A -o wide | grep nvidia
+```
+
+### TTS NIM slow to start
+
+TTS NIM builds TensorRT engines on first run. This can take 15-30 minutes.
+
+```bash
+# Check TTS logs for build progress
+kubectl logs -l app.kubernetes.io/name=tts-nim -n voice-workflow -f
+```
+
+### Gateway can't connect to NIMs
 
 ```bash
 # Verify services exist
 kubectl get svc -n voice-workflow
 
-# Test connectivity from gateway pod
+# Test connectivity
 kubectl exec -n voice-workflow -l app=voice-gateway -- \
-  python -c "import socket; s=socket.socket(); s.connect(('riva-api', 50051))"
-```
-
-### PDB blocking drains
-
-```bash
-# Check PDB status
-kubectl get pdb -n voice-workflow
-
-# If needed, scale up before drain
-kubectl scale deployment/voice-gateway-gateway --replicas=2 -n voice-workflow
+  python -c "import socket; s=socket.socket(); s.connect(('asr-nim', 50051))"
 ```
 
 ---
 
 ## Optional: Autoscaling (HPA)
 
-For production deployments, enable Horizontal Pod Autoscaling using custom metrics.
-
-**Full Documentation**: See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for complete implementation details.
-
-**Quick Overview**:
-| Component | Scaling Metric | Range |
-|-----------|---------------|-------|
-| LLM NIM | `num_requests_waiting` (queue depth) | 1-2 pods |
-| Voice Gateway | `voice_gateway_active_streams` | 1-5 pods |
+For production deployments, enable Horizontal Pod Autoscaling:
 
 ```bash
-# Deploy all autoscaling infrastructure (recommended)
 ./scripts/setup_autoscaling.sh
-
-# Or manually:
-# 1. Apply Prometheus recording rules
-kubectl apply -f k8s/observability/prometheus-rules.yaml
-
-# 2. Apply NIM ServiceMonitor
-kubectl apply -f k8s/observability/nim-servicemonitor.yaml
-
-# 3. Install Prometheus Adapter
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm upgrade --install prometheus-adapter prometheus-community/prometheus-adapter \
-    --namespace prometheus \
-    -f k8s/observability/prometheus-adapter-values.yaml
-
-# 4. Apply HPAs
-kubectl apply -f k8s/autoscaling/nim-hpa.yaml
-kubectl apply -f k8s/autoscaling/gateway-hpa.yaml
-
-# 5. Verify
-kubectl get hpa -n voice-workflow
 ```
 
----
-
-## Optional: Deploy Observability Stack (New Clusters Only)
-
-> **Skip this section** if your cluster already has Prometheus and Grafana installed.
-> Step 5 above configures an *existing* Prometheus to scrape metrics.
-> This section installs Prometheus/Grafana *from scratch*.
-
-If you don't have Prometheus and Grafana, deploy kube-prometheus-stack:
-
-### Install kube-prometheus-stack
-
-```bash
-# Add Helm repo
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-
-# Create namespace
-kubectl create namespace prometheus
-
-# Install with GPU monitoring enabled
-helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-  -n prometheus \
-  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
-  --set grafana.adminPassword=prom-operator
-```
-
-### Create DCGM ServiceMonitor (for GPU metrics)
-
-```bash
-cat <<EOF | kubectl apply -f -
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: dcgm-exporter
-  namespace: gpu-operator
-  labels:
-    release: kube-prometheus-stack
-spec:
-  selector:
-    matchLabels:
-      app: nvidia-dcgm-exporter
-  namespaceSelector:
-    matchNames:
-      - gpu-operator
-  endpoints:
-    - port: gpu-metrics
-      path: /metrics
-EOF
-```
-
-### Verify Installation
-
-```bash
-# Check pods
-kubectl get pods -n prometheus
-
-# Expected:
-# kube-prometheus-stack-grafana-xxx              3/3     Running
-# prometheus-kube-prometheus-stack-prometheus-0  2/2     Running
-```
-
-See [Observability Guide](OBSERVABILITY.md) for dashboard setup and metrics details.
+See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for details.
 
 ---
 
@@ -291,8 +229,8 @@ kubectl get all -n voice-workflow
 # Watch pod logs
 kubectl logs -n voice-workflow -l app=voice-gateway -f
 
-# Check ConfigMap
-kubectl get configmap voice-gateway-config -n voice-workflow -o yaml
+# Check NIMService status
+kubectl get nimservice -n voice-workflow -o wide
 
 # Restart gateway
 kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
@@ -309,7 +247,6 @@ For detailed configuration options, see [Configuration Reference](../reference/C
 
 **Quick config change:**
 ```bash
-# Edit values.yaml, then redeploy
 vim helm/voice-workflow/values.yaml
 ./scripts/deploy_gateway.sh
 kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow

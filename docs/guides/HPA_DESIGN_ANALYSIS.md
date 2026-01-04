@@ -21,7 +21,7 @@ This document defines the **custom metrics autoscaling approach** for the Voice-
 |-----------|-------------------|----------------|------------------|
 | **LLM NIM** | Prometheus Adapter + K8s HPA | `num_requests_waiting` (queue depth) | GPU utilization |
 | **Voice Gateway** | Prometheus Adapter + K8s HPA | `voice_gateway_active_streams` | CPU utilization |
-| **ASR/TTS (Riva)** | Fixed replicas | N/A | N/A |
+| **ASR/TTS NIMs** | Fixed replicas (1 GPU each) | N/A | N/A |
 
 **Key Decision**: Use Prometheus Adapter for custom metrics, enabling proactive scaling based on queue depth and application metrics.
 
@@ -398,7 +398,8 @@ spec:
 |-----------|------------|-------|----------------|
 | Voice Gateway | `voice-gateway-gateway` | Helm | K8s HPA (custom metrics) |
 | LLM NIM | `meta-llama3-8b-instruct` | NIM Operator | K8s HPA (custom metrics) |
-| ASR/TTS | `riva-api` | Helm | Fixed replicas |
+| ASR NIM | `asr-nim` | NIM Operator | Fixed replicas |
+| TTS NIM | `tts-nim` | NIM Operator | Fixed replicas |
 
 **Note**: For LLM NIM, ensure `scale.enabled: false` in NIMService to avoid conflicts between NIM Operator and K8s HPA.
 

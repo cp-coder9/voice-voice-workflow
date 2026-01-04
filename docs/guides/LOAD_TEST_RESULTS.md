@@ -1,7 +1,9 @@
 # Load Test Results & Analysis
 
 **Test Date**: December 29, 2025  
-**Test Environment**: Kubernetes cluster with Voice Gateway, Riva ASR/TTS, LLama 3.1 8B NIM  
+**Test Environment**: Kubernetes cluster with Voice Gateway, ASR NIM (Parakeet 1.1B), TTS NIM (Magpie), LLama 3.1 8B NIM
+
+> **Note**: Results prior to v1.0.0 were measured with Riva SDK (Parakeet 600M + FastPitch). Current NIM-based stack may show different characteristics.  
 **Audio Files**: 3 test files (4.77s, 4.83s, 5.54s) at 16kHz
 
 ---

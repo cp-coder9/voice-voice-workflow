@@ -6,7 +6,7 @@ Local development setup for the Voice Gateway service.
 
 - Python 3.10+
 - [uv](https://github.com/astral-sh/uv) package manager
-- Access to Riva and NIM services (local or remote)
+- Access to ASR, TTS, and LLM NIMs (local or remote)
 
 ## Setup
 
@@ -30,9 +30,10 @@ uv run python -m grpc_tools.protoc \
 ### 3. Configure Environment
 
 ```bash
-# Point to your Riva/NIM services
-export RIVA_URI="localhost:50051"           # Or remote Riva
-export LLM_SERVICE_URL="http://localhost:8000/v1"  # Or remote NIM
+# Point to your NIM services
+export ASR_URI="localhost:50051"              # ASR NIM gRPC endpoint
+export TTS_URI="localhost:50052"              # TTS NIM gRPC endpoint
+export LLM_SERVICE_URL="http://localhost:8000/v1"  # LLM NIM HTTP endpoint
 
 # Optional configuration
 export LOG_LEVEL="DEBUG"
@@ -55,9 +56,9 @@ services/voice-gateway/
 ├── src/
 │   ├── main.py         # gRPC server, graceful shutdown
 │   ├── clients/
-│   │   ├── asr.py      # Riva ASR client
-│   │   ├── llm.py      # NIM LLM client
-│   │   └── tts.py      # Riva TTS client
+│   │   ├── asr.py      # ASR NIM client
+│   │   ├── llm.py      # LLM NIM client
+│   │   └── tts.py      # TTS NIM client
 │   ├── voice_workflow_pb2.py      # Generated proto
 │   └── voice_workflow_pb2_grpc.py # Generated proto
 └── tests/
@@ -149,4 +150,3 @@ uv run python tests/test_llm.py
 # Test TTS
 uv run python tests/test_tts.py
 ```
-

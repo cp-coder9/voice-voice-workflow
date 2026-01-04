@@ -1,60 +1,70 @@
 # Voice-to-Voice Workflow
 
-A scalable, low-latency Voice-to-Voice AI pipeline using NVIDIA Riva and NIMs on Kubernetes.
+A scalable, low-latency Voice-to-Voice AI pipeline using NVIDIA NIMs on Kubernetes.
 
-[![Status](https://img.shields.io/badge/status-working-brightgreen)]()
+[![Status](https://img.shields.io/badge/status-production-brightgreen)]()
+[![Version](https://img.shields.io/badge/version-1.0.0-blue)]()
 [![K8s](https://img.shields.io/badge/kubernetes-ready-blue)]()
-[![License](https://img.shields.io/badge/license-MIT-green)]()
 
 ## Overview
 
-This project implements a real-time voice conversation system where users can speak naturally and receive spoken AI responses. The architecture uses a Central Gateway pattern with gRPC streaming for low latency.
+Real-time voice conversation system where users speak naturally and receive spoken AI responses. Built on NVIDIA Inference Microservices (NIMs) for optimal performance and scalability.
 
 ```
-┌─────────┐     ┌─────────────┐     ┌──────────┐     ┌─────────┐     ┌─────────────┐
-│  User   │────►│  ASR (Riva) │────►│  LLM     │────►│   TTS   │────►│    User     │
-│ (Voice) │     │             │     │  (NIM)   │     │ (Riva)  │     │  (Speaker)  │
-└─────────┘     └─────────────┘     └──────────┘     └─────────┘     └─────────────┘
-                      ▲                   │                ▲
-                      └───────────────────┴────────────────┘
-                              Voice Gateway (Orchestrator)
+┌─────────┐     ┌─────────────────┐     ┌──────────────┐     ┌─────────────────┐     ┌─────────────┐
+│  User   │────►│    ASR NIM      │────►│   LLM NIM    │────►│    TTS NIM      │────►│    User     │
+│ (Voice) │     │ Parakeet 1.1B   │     │ Llama 3.1 8B │     │ Magpie TTS      │     │  (Speaker)  │
+└─────────┘     └─────────────────┘     └──────────────┘     └─────────────────┘     └─────────────┘
+                        ▲                       │                     ▲
+                        └───────────────────────┴─────────────────────┘
+                                    Voice Gateway (Orchestrator)
 ```
 
 ### Key Features
 
+- **Full NIM Stack**: Parakeet 1.1B ASR + Magpie TTS + Llama 3.1 8B LLM
+- **Multilingual**: 25 languages supported (ASR + TTS)
 - **Real-time Streaming**: gRPC bidirectional streaming for minimal latency
-- **Production Ready**: Resource limits, health probes, PDB, graceful shutdown
-- **Secure**: Non-root containers, read-only filesystem, secret management
-- **Configurable**: Runtime-tunable LLM parameters via ConfigMap
+- **Independent Scaling**: ASR, TTS, LLM scale independently
+- **Fast Deployment**: Pre-optimized containers (5-10 min vs 20-40 min)
+- **Production Ready**: Health probes, resource limits, PDB, graceful shutdown
 
 ### Tech Stack
 
-| Component | Technology |
-|-----------|------------|
-| ASR | NVIDIA Riva (Parakeet) |
-| LLM | NVIDIA NIM (Llama 3.1 8B) |
-| TTS | NVIDIA Riva (FastPitch + HiFiGAN) |
-| Gateway | Python + gRPC + asyncio |
-| Orchestration | Kubernetes + Helm |
+| Component | Technology | Model |
+|-----------|------------|-------|
+| ASR | NVIDIA NIM | Parakeet 1.1B RNNT Multilingual |
+| LLM | NVIDIA NIM | Llama 3.1 8B Instruct |
+| TTS | NVIDIA NIM | Magpie TTS Multilingual |
+| Gateway | Python + gRPC + asyncio | - |
+| Orchestration | Kubernetes + NIM Operator | - |
 
 ## Quick Start
 
 ### Prerequisites
 
-- Kubernetes cluster with NVIDIA GPU
+- Kubernetes cluster with NVIDIA GPU (A100 recommended)
+- NIM Operator installed
 - Helm v3.x
 - NGC API Key (`export NGC_API_KEY='nvapi-...'`)
 
 ### Deploy
 
 ```bash
-# 1. Deploy infrastructure (NIM, Riva)
-./scripts/deploy_infra.sh
-./scripts/deploy_riva.sh    # Takes 20-40 min first time
+# 1. Deploy storage and namespace
+kubectl apply -f k8s/infra/00-namespace-pvc.yaml
 
-# 2. Deploy gateway
+# 2. Deploy NIMs (ASR, TTS, LLM)
+./scripts/deploy_asr_nim.sh
+./scripts/deploy_tts_nim.sh
+kubectl apply -f k8s/infra/nim-llm.yaml
+
+# 3. Deploy gateway
 ./scripts/build_gateway.sh
 ./scripts/deploy_gateway.sh
+
+# 4. Verify all pods running
+kubectl get pods -n voice-workflow
 ```
 
 ### Test
@@ -68,19 +78,34 @@ ssh -L 50051:localhost:50051 user@server
 cd voice-client && uv run test_mic_client.py
 ```
 
+## Architecture
+
+### Services
+
+| Service | Endpoint | GPU |
+|---------|----------|-----|
+| ASR NIM | `asr-nim:50051` | 1x A100 |
+| TTS NIM | `tts-nim:50051` | 1x A100 |
+| LLM NIM | `meta-llama3-8b-instruct:8000` | 1x A100 |
+| Gateway | `voice-gateway-gateway:50051` | None |
+
+### GPU Allocation
+
+```
+GPU 0: LLM NIM (Llama 3.1 8B) - ~20GB VRAM
+GPU 1: ASR NIM (Parakeet 1.1B) - ~6GB VRAM
+GPU 2: TTS NIM (Magpie) - ~8GB VRAM
+```
+
 ## Documentation
 
 | Document | Description |
 |----------|-------------|
 | [Deployment Guide](docs/guides/DEPLOYMENT.md) | Full K8s deployment instructions |
-| [Development Guide](docs/guides/DEVELOPMENT.md) | Local development setup |
+| [NIM Migration Plan](docs/guides/NIM_MIGRATION_PLAN.md) | Migration from Riva SDK to NIMs |
 | [Client Setup](docs/guides/CLIENT_SETUP.md) | Mac/mobile client configuration |
 | [Observability Guide](docs/guides/OBSERVABILITY.md) | Prometheus, Grafana, GPU metrics |
-| [HPA Design](docs/guides/HPA_DESIGN_ANALYSIS.md) | Autoscaling with custom metrics |
-| [Load Testing Guide](docs/guides/LOAD_TESTING.md) | Performance testing & benchmarks |
-| [Load Test Results](docs/guides/LOAD_TEST_RESULTS.md) | Detailed benchmark analysis |
 | [Configuration Reference](docs/reference/CONFIGURATION.md) | All config options |
-| [Security Guide](docs/reference/SECURITY.md) | Security features & best practices |
 | [Roadmap](docs/ROADMAP.md) | Project phases & future plans |
 
 ## Project Structure
@@ -88,41 +113,46 @@ cd voice-client && uv run test_mic_client.py
 ```
 voice-voice-workflow/
 ├── README.md                 # This file
+├── CHANGELOG.md              # Version history
 ├── docs/                     # Documentation
-│   ├── architecture/         # Architecture diagrams
+│   ├── decisions/            # Architecture Decision Records
 │   ├── guides/               # How-to guides
-│   │   └── HPA_DESIGN_ANALYSIS.md  # Autoscaling design
-│   ├── reference/            # Reference documentation
-│   └── ROADMAP.md            # Project roadmap
-├── helm/voice-workflow/      # Helm chart
+│   └── reference/            # Reference documentation
+├── helm/voice-workflow/      # Gateway Helm chart
 ├── k8s/
-│   ├── infra/                # NIM, PVCs, namespace
+│   ├── infra/                # NIM manifests, PVCs, namespace
+│   │   ├── 00-namespace-pvc.yaml  # Storage setup
+│   │   ├── asr-nim.yaml           # ASR NIMService
+│   │   ├── tts-nim.yaml           # TTS NIMService
+│   │   └── nim-llm.yaml           # LLM NIMService
 │   ├── observability/        # ServiceMonitors, PrometheusRules
 │   └── autoscaling/          # HPA configurations
 ├── proto/                    # gRPC protocol definitions
 ├── scripts/                  # Deployment scripts
+│   ├── deploy_asr_nim.sh     # Deploy ASR NIM
+│   ├── deploy_tts_nim.sh     # Deploy TTS NIM
+│   ├── deploy_gateway.sh     # Deploy voice gateway
+│   └── build_gateway.sh      # Build gateway image
 └── services/voice-gateway/   # Gateway service source
 ```
 
-## Current Status
+## Version History
 
-✅ **Phase 5 Complete** - Observability & Load Testing:
-- E2E voice-to-voice working
-- Kubernetes best practices (resources, probes, PDB)
-- Security hardening (non-root, read-only FS, secrets)
-- Prometheus metrics (ASR/LLM/TTS latency, request rates)
-- Grafana dashboards (Voice Gateway + GPU metrics)
-- Load testing framework (tested up to 100 concurrent users)
+| Version | Description |
+|---------|-------------|
+| **v1.0.0** | Full NIM stack (Parakeet 1.1B + Magpie TTS + Llama 3.1 8B) |
+| v0.6.0 | LLM parameter optimization |
+| v0.5.1 | Initial release with Riva SDK |
 
-✅ **Phase 4.5 Complete** - HPA with Custom Metrics:
-- Prometheus Adapter + GPU/queue-depth scaling for LLM
-- Custom metrics: `dcgm_gpu_utilization`, `num_requests_waiting`, `voice_gateway_active_streams`
-- Automated setup: `./scripts/setup_autoscaling.sh`
-- See [HPA Design](docs/guides/HPA_DESIGN_ANALYSIS.md)
+See [CHANGELOG.md](CHANGELOG.md) for detailed changes.
 
-**Benchmark Results** (100 users): P50=3.3s, P95=4.0s, 100% success rate, 11 req/s (GPU-bound)
+## Performance
 
-See [ROADMAP.md](docs/ROADMAP.md) for detailed progress and future plans.
+**Benchmark Results** (100 concurrent users):
+- P50 Latency: 3.3s
+- P95 Latency: 4.0s  
+- Success Rate: 100%
+- Throughput: 11 req/s (GPU-bound)
 
 ## Contributing
 
@@ -133,4 +163,3 @@ See [ROADMAP.md](docs/ROADMAP.md) for detailed progress and future plans.
 ## License
 
 MIT License - See LICENSE file for details.
-

@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Explored & Deferred
+- **MIG (Multi-Instance GPU)**: Investigated GPU partitioning for ASR/TTS
+  - Goal: Consolidate ASR + TTS onto one GPU (2x 3g.40gb MIG instances)
+  - **Deferred** due to Bright Cluster Manager (BCM) conflict
+  - BCM's `nv-hostengine` keeps GPUs busy, preventing MIG mode change via K8s
+  - See [ADR-002: GPU Partitioning](docs/decisions/ADR-002-gpu-partitioning.md)
+  - **Recommendation**: Use BCM native MIG config during maintenance window if needed
+
+### Current GPU Configuration
+- GPU 0: ASR NIM (13.8 GB / 80 GB)
+- GPU 1: TTS NIM (9.6 GB / 80 GB)
+- GPU 2: LLM NIM (75 GB / 80 GB)
+
+---
+
 ## [1.1.0] - 2026-01-04
 
 Observability and documentation cleanup release.

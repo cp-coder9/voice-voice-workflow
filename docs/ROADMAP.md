@@ -266,9 +266,19 @@ See [NIM Migration Plan](guides/NIM_MIGRATION_PLAN.md) for details.
 
 | Item | Description | Impact |
 |------|-------------|--------|
+| **MIG Partitioning** | Consolidate ASR+TTS to 1 GPU, free GPU for LLM scaling | Throughput |
 | **Additional GPU** | Only way to break 11 req/s ceiling | Throughput |
 | Smaller LLM (8B→3B) | Faster inference, lower quality | Latency |
 | Full-duplex | Barge-in support | UX |
+
+**GPU Optimization via MIG**: See [ADR-002: GPU Partitioning](decisions/ADR-002-gpu-partitioning.md) for detailed analysis.
+
+Current GPU waste:
+```
+ASR NIM: 9.6 GB / 80 GB = 12% utilization ❌
+TTS NIM: 13.4 GB / 80 GB = 17% utilization ❌
+Together: 23 GB - could fit on 1 GPU with MIG 3g.40gb instances
+```
 
 ---
 

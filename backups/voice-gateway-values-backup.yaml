@@ -1,3 +1,0 @@
-USER-SUPPLIED VALUES:
-gateway:
-  image: docker.io/sagdesai/voice-gateway:latest

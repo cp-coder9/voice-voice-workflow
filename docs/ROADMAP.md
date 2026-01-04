@@ -228,15 +228,63 @@ See [NIM Migration Plan](guides/NIM_MIGRATION_PLAN.md) for details.
 
 #### 1. Pipeline Decoupling 🔴 Critical
 - **Problem**: TTS blocks LLM (778ms→3,006ms wasted per sentence)
-- **Fix**: `asyncio.Queue` producer-consumer
+- **Current Flow**: LLM generates sentence → wait for TTS → send audio → next sentence
+- **Fix**: `asyncio.Queue` producer-consumer pattern
+- **Target Flow**: LLM streams to queue → TTS consumes from queue concurrently
+- **Implementation**:
+  ```python
+  # Producer (LLM side)
+  tts_queue = asyncio.Queue()
+  
+  async for chunk in llm_stream:
+      sentence_buffer += chunk
+      if is_sentence_end(chunk):
+          await tts_queue.put(sentence_buffer)
+          sentence_buffer = ""
+  await tts_queue.put(None)  # Sentinel
+  
+  # Consumer (TTS side) - runs concurrently
+  async def tts_consumer():
+      while True:
+          text = await tts_queue.get()
+          if text is None:
+              break
+          async for audio in tts_client.synthesize(text):
+              yield audio
+  
+  # Run both concurrently
+  asyncio.create_task(llm_producer())
+  async for audio in tts_consumer():
+      yield ServerMessage(audio_chunk=audio)
+  ```
+- **Key Insight**: While TTS synthesizes sentence N, LLM can generate sentence N+1
 - **Gain**: ~400ms at 50 users, ~800ms at 150 users
 - **Effort**: 2-3 days
+- **Files to Modify**: `services/voice-gateway/src/main.py` (StreamAudio method)
 
 #### 2. Phrase-level TTS 🟠 High
 - **Problem**: Full sentence synthesis delays first audio
-- **Fix**: Split at commas/clauses
-- **Gain**: ~200ms time-to-first-audio
+- **Current**: Split only at `.?!।` (sentence boundaries)
+- **Fix**: Split at commas, colons, semicolons, conjunctions
+- **Implementation**:
+  ```python
+  # Current (sentence-level)
+  SENTENCE_ENDS = ['.', '?', '!', '।', '\n']
+  
+  # Improved (phrase-level)
+  PHRASE_ENDS = ['.', '?', '!', '।', '\n', ',', ':', ';', ' - ']
+  MIN_PHRASE_LENGTH = 20  # Avoid tiny chunks
+  
+  def should_speak(buffer, chunk):
+      if len(buffer) < MIN_PHRASE_LENGTH:
+          return False
+      return any(p in chunk for p in PHRASE_ENDS)
+  ```
+- **Tradeoff**: More TTS calls vs faster time-to-first-audio
+- **Optimization**: Batch short phrases if queue is empty
+- **Gain**: ~200ms time-to-first-audio improvement
 - **Effort**: 1 day
+- **Files to Modify**: `services/voice-gateway/src/main.py` (sentence splitting logic)
 
 ---
 
@@ -279,6 +327,87 @@ ASR NIM: 9.6 GB / 80 GB = 12% utilization ❌
 TTS NIM: 13.4 GB / 80 GB = 17% utilization ❌
 Together: 23 GB - could fit on 1 GPU with MIG 3g.40gb instances
 ```
+
+---
+
+### Tier 4: Voice UX Improvements 📋
+
+**Goal**: Make voice-to-voice feel natural and conversational, not robotic.
+
+**Reference**: See [Voice UX Best Practices](guides/VOICE_UX_BEST_PRACTICES.md) for design principles.
+
+#### 6. Client-Side VAD Feedback 🟢 Quick Win
+- **Problem**: Users don't know if their speech is being captured
+- **Current**: No visual feedback while speaking, only after ASR result
+- **Fix**: Implement Voice Activity Detection (VAD) in client to show real-time speaking indicator
+- **Implementation**:
+  ```python
+  # Simple energy-based VAD
+  def is_speech(audio_chunk, threshold=500):
+      rms = audioop.rms(audio_chunk, 2)
+      return rms > threshold
+  
+  # Show feedback
+  if is_speech(chunk):
+      show_speaking_animation()  # 🎤 ███████
+  ```
+- **Libraries**: `webrtcvad` (Google's VAD) or simple RMS energy detection
+- **Gain**: Immediate user confidence that mic is working
+- **Effort**: 0.5 day
+
+#### 7. Barge-In Support 🟠 High
+- **Problem**: Users cannot interrupt assistant during long responses
+- **Current**: Must wait for full TTS playback before speaking again
+- **Fix**: Detect user speech during TTS, cancel playback, process new input
+- **Implementation**:
+  1. Add `CANCEL_TTS` message type to proto
+  2. Client runs VAD during audio playback
+  3. On speech detection → stop playback, send cancel signal
+  4. Gateway cancels TTS stream, transitions to LISTENING
+- **Proto Change**:
+  ```protobuf
+  message ClientMessage {
+    oneof content {
+      VoiceConfig config = 1;
+      bytes audio_chunk = 2;
+      string text_input = 3;
+      bool cancel_tts = 4;  // NEW: Interrupt signal
+    }
+  }
+  ```
+- **Gain**: Natural conversation flow, users can correct/interrupt
+- **Effort**: 2-3 days
+- **See Also**: Issue 2 below for detailed tech solution
+
+#### 8. Conversation Context/Memory 🟡 Medium
+- **Problem**: Each turn is stateless, no memory of previous exchanges
+- **Current**: LLM receives single user message per turn
+- **Fix**: Maintain conversation history in gateway, send context to LLM
+- **Implementation**:
+  ```python
+  class ConversationState:
+      history: List[Dict] = []  # [{"role": "user", "content": "..."}, ...]
+      max_turns: int = 5  # Sliding window
+  
+  # Send to LLM with history
+  messages = system_prompt + conversation.history[-max_turns:] + [user_message]
+  ```
+- **Considerations**: Token budget, context window limits
+- **Gain**: Coherent multi-turn conversations
+- **Effort**: 1-2 days
+
+#### 9. Improved Client Implementations ✅ Complete
+- **Problem**: Original client shows verbose debug output (ASR spam, word-by-word LLM)
+- **Fix**: Created new client implementations
+- **Files**:
+  - `test_mic_client_v2.py` - Clean turn-based display, final transcripts only
+  - `test_mic_client_minimal.py` - Audio-first with animated state indicators
+- **Usage**:
+  ```bash
+  uv run test_mic_client_v2.py           # Normal mode
+  uv run test_mic_client_v2.py --minimal # Minimal text
+  uv run test_mic_client_minimal.py      # Pure audio experience
+  ```
 
 ---
 
@@ -458,9 +587,12 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 
 | Feature | Priority | Notes |
 |---------|----------|-------|
+| Pipeline Decoupling | 🔴 Critical | Async queue for LLM→TTS overlap (~400ms gain) |
+| Phrase-level TTS | 🟠 High | Split at commas for faster first audio (~200ms) |
+| Barge-in | 🟠 High | Let users interrupt assistant (requires proto change) |
 | Echo Cancellation | High | Required for speaker mode |
-| Barge-in | High | Required for natural UX |
-| Pipeline Decoupling | High | Async queue for LLM→TTS overlap |
+| Client VAD Feedback | 🟢 Quick | Show when user is speaking (0.5 day) |
+| Conversation Memory | 🟡 Medium | Multi-turn context (1-2 days) |
 | Load Test Expansion | Medium | Endurance, component isolation (breakpoint done ✅) |
 | OpenTelemetry Tracing | Medium | Distributed tracing |
 | TLS | Medium | Security for external access |

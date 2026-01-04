@@ -187,27 +187,39 @@
 
 **Goal**: Optimize Gateway architecture to support 100+ concurrent users without bottlenecks.
 
+**Validated Bottleneck Hierarchy** (2025-01-04 load test: 50 users, 100% success):
+| Priority | Bottleneck | Evidence | Status |
+|----------|------------|----------|--------|
+| 1st | **LLM/GPU** | NIM queue depth hit 58.5, scaled to 2 replicas | Active limiter |
+| 2nd | Network/gRPC | Not tested at scale | Unknown |
+| 3rd | Thread Pool | Not reached (HPA scaled first) | Mitigated |
+
 **Planned Improvements (Ranked by ROI)**:
 
-1. **Fix Thread Pool Starvation** 🔴 Critical
-   - **Problem**: Default Python executor has ~4-6 threads. Blocking ASR/TTS calls starve the pool at >6 users.
-   - **Fix**: Implement dedicated `ThreadPoolExecutor` with large worker count (200+).
-   - **Impact**: Enables scaling beyond single-digit concurrent users.
-
-2. **Pipeline Decoupling (Async Queue)** 🟠 High
+1. **Pipeline Decoupling (Async Queue)** 🟠 High
    - **Problem**: Gateway waits for TTS to finish speaking Sentence A before asking LLM for Sentence B.
    - **Fix**: Decouple LLM reading and TTS synthesis using `asyncio.Queue` (Producer-Consumer pattern).
    - **Impact**: Significantly reduces inter-sentence latency for long responses.
 
-3. **Connection Multiplexing (Riva Channel Pool)** 🟡 Medium
+2. **Connection Multiplexing (Riva Channel Pool)** 🟡 Medium
    - **Problem**: Single TCP connection for all users causes head-of-line blocking/contention at scale.
    - **Fix**: Implement pool of Riva gRPC channels with round-robin selection.
    - **Impact**: Improved network stability and reduced timeouts under heavy load.
 
-4. **gRPC Compression** 🟢 Low Effort
+3. **gRPC Compression** 🟢 Low Effort
    - **Problem**: Uncompressed audio wastes bandwidth (3.2MB/s @ 100 users).
    - **Fix**: Enable Gzip compression in gRPC channel options.
    - **Impact**: 30-50% bandwidth reduction.
+
+4. **Thread Pool Expansion** 🟢 Low Priority *(re-evaluated 2025-01-04)*
+   - **Original Concern**: Default executor (~12 threads) would starve at >6 users.
+   - **Validation Result**: 50 users, 100% success rate with HPA (5 pods × 12 threads = 60 capacity).
+   - **Why Low Priority**:
+     - Sequential pipeline uses **1 thread/user** (not 2 as originally thought)
+     - HPA scales pods before thread exhaustion occurs
+     - GPU/LLM is the actual bottleneck (queue depth, not threads)
+   - **When to Revisit**: Single-pod deployments, HPA disabled, or >100 users/pod required.
+   - **Details**: See [Thread Pool Starvation Analysis](guides/features/THREAD_POOL_STARVATION_ANALYSIS.md)
 
 5. **Smart Sentence Segmentation** 🔵 Future
    - **Problem**: Splitting only on punctuation creates robotic pauses.
@@ -381,14 +393,15 @@ IDLE → LISTENING → PROCESSING → SPEAKING → (interrupt?) → LISTENING
 
 | Feature | Priority | Notes |
 |---------|----------|-------|
-| **HPA with Custom Metrics** | 🔴 Critical | In progress - Prometheus Adapter + queue-depth scaling |
 | Echo Cancellation | High | Required for speaker mode |
 | Barge-in | High | Required for natural UX |
+| Pipeline Decoupling | High | Async queue for LLM→TTS overlap |
 | Load Test Expansion | Medium | Endurance, component isolation (breakpoint done ✅) |
 | OpenTelemetry Tracing | Medium | Distributed tracing |
 | TLS | Medium | Security for external access |
 | Multi-language | Low | Hindi models available |
 | Alerting | Low | PagerDuty/Slack |
+| Thread Pool Expansion | Low | Mitigated by HPA - see [analysis](guides/features/THREAD_POOL_STARVATION_ANALYSIS.md) |
 
 ---
 

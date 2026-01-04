@@ -185,46 +185,82 @@
 
 ## Phase 4.7: System Scalability & Optimization 🚧 (Planned)
 
-**Goal**: Optimize Gateway architecture to support 100+ concurrent users without bottlenecks.
+**Goal**: E2E P95 < 2s at 50 users, graceful degradation at higher loads.
 
-**Validated Bottleneck Hierarchy** (2025-01-04 load test: 50 users, 100% success):
-| Priority | Bottleneck | Evidence | Status |
-|----------|------------|----------|--------|
-| 1st | **LLM/GPU** | NIM queue depth hit 58.5, scaled to 2 replicas | Active limiter |
-| 2nd | Network/gRPC | Not tested at scale | Unknown |
-| 3rd | Thread Pool | Not reached (HPA scaled first) | Mitigated |
+**Validated Performance** (2025-01-04, extreme stress test):
+| Users | E2E P50 | E2E P95 | Throughput | Success |
+|-------|---------|---------|------------|---------|
+| 50 | 1,311ms | 1,836ms | 11.1 req/s | 100% ✅ |
+| 150 | 5,712ms | 6,704ms | 10.96 req/s | 100% ✅ |
 
-**Planned Improvements (Ranked by ROI)**:
+**Critical Finding**: Throughput is **GPU-bound at ~11 req/s** (unchanged 50→150 users).
 
-1. **Pipeline Decoupling (Async Queue)** 🟠 High
-   - **Problem**: Gateway waits for TTS to finish speaking Sentence A before asking LLM for Sentence B.
-   - **Fix**: Decouple LLM reading and TTS synthesis using `asyncio.Queue` (Producer-Consumer pattern).
-   - **Impact**: Significantly reduces inter-sentence latency for long responses.
+**Latency scales with queue depth**:
+| Component | 50 users | 150 users | Δ |
+|-----------|----------|-----------|---|
+| **LLM TTFT** | 489ms | 2,655ms | 5.4x |
+| LLM Total | 1,335ms | 5,864ms | 4.4x |
+| ASR | 1,057ms | 3,236ms | 3.1x |
+| TTS | 778ms | 3,006ms | 3.9x |
 
-2. **Connection Multiplexing (Riva Channel Pool)** 🟡 Medium
-   - **Problem**: Single TCP connection for all users causes head-of-line blocking/contention at scale.
-   - **Fix**: Implement pool of Riva gRPC channels with round-robin selection.
-   - **Impact**: Improved network stability and reduced timeouts under heavy load.
+---
 
-3. **gRPC Compression** 🟢 Low Effort
-   - **Problem**: Uncompressed audio wastes bandwidth (3.2MB/s @ 100 users).
-   - **Fix**: Enable Gzip compression in gRPC channel options.
-   - **Impact**: 30-50% bandwidth reduction.
+### Tier 1: Latency Reduction (Target: E2E P50 < 1s @ 50 users)
 
-4. **Thread Pool Expansion** 🟢 Low Priority *(re-evaluated 2025-01-04)*
-   - **Original Concern**: Default executor (~12 threads) would starve at >6 users.
-   - **Validation Result**: 50 users, 100% success rate with HPA (5 pods × 12 threads = 60 capacity).
-   - **Why Low Priority**:
-     - Sequential pipeline uses **1 thread/user** (not 2 as originally thought)
-     - HPA scales pods before thread exhaustion occurs
-     - GPU/LLM is the actual bottleneck (queue depth, not threads)
-   - **When to Revisit**: Single-pod deployments, HPA disabled, or >100 users/pod required.
-   - **Details**: See [Thread Pool Starvation Analysis](guides/features/THREAD_POOL_STARVATION_ANALYSIS.md)
+#### 1. Pipeline Decoupling 🔴 Critical
+- **Problem**: TTS blocks LLM (778ms→3,006ms wasted per sentence)
+- **Fix**: `asyncio.Queue` producer-consumer
+- **Gain**: ~400ms at 50 users, ~800ms at 150 users
+- **Effort**: 2-3 days
 
-5. **Smart Sentence Segmentation** 🔵 Future
-   - **Problem**: Splitting only on punctuation creates robotic pauses.
-   - **Fix**: Use NLP-based segmenter for clause-level splitting.
-   - **Impact**: More natural prosody and faster "Time to First Audio".
+#### 2. Phrase-level TTS 🟠 High
+- **Problem**: Full sentence synthesis delays first audio
+- **Fix**: Split at commas/clauses
+- **Gain**: ~200ms time-to-first-audio
+- **Effort**: 1 day
+
+---
+
+### Tier 2: Stability & Efficiency
+
+#### 3. gRPC Compression 🟢 Quick Win
+- **Problem**: 3.2MB/s @ 100 users uncompressed
+- **Fix**: `grpc.compression.Gzip`
+- **Gain**: 30-50% bandwidth reduction
+- **Effort**: 0.5 day
+
+#### 4. Circuit Breaker 🟡 Medium
+- **Problem**: No fault isolation (100% success hides risk)
+- **Fix**: Circuit breaker for Riva/NIM
+- **Gain**: Prevents cascade failures
+- **Effort**: 1 day
+
+#### 5. Interim ASR Processing 🟡 Medium
+- **Problem**: Waits for `is_final=True`
+- **Fix**: Early high-confidence interim to LLM
+- **Gain**: ~300ms (lower ROI at high load due to queue)
+- **Effort**: 2 days
+
+---
+
+### Tier 3: Future / Capacity Planning
+
+| Item | Description | Impact |
+|------|-------------|--------|
+| **Additional GPU** | Only way to break 11 req/s ceiling | Throughput |
+| Smaller LLM (8B→3B) | Faster inference, lower quality | Latency |
+| Full-duplex | Barge-in support | UX |
+
+---
+
+### Deprioritized (Validated Low Priority)
+
+| Item | Reason | Evidence |
+|------|--------|----------|
+| **Thread Pool** | HPA mitigates | 150 users, 5 pods, 100% success |
+| **Riva Channel Pool** | Single channel works | 150 users, no connection errors |
+
+See [Thread Pool Analysis](guides/features/THREAD_POOL_STARVATION_ANALYSIS.md) | [Load Test Results](guides/LOAD_TEST_RESULTS.md#7-extreme-stress-test-150-users--new-2025-01-04)
 
 ---
 

@@ -8,24 +8,24 @@
 
 ## Executive Summary
 
-| Metric | Baseline | Light | Medium | Heavy | GPU Sat | Breakpoint |
-|--------|----------|-------|--------|-------|---------|------------|
-| **Users** | 1 | 5 | 20 | 50 | 75 | 100 |
-| **Success Rate** | 100% ✅ | 100% ✅ | 100% ✅ | 100% ✅ | 100% ✅ | 100% ✅ |
-| **Total Requests** | 10 | 192 | 2,177 | 4,108 | 3,497 | 5,679 |
-| **Throughput** | 0.33 req/s | 1.45 req/s | 6.44 req/s | 11.00 req/s | 10.99 req/s | 11.18 req/s |
-| **E2E P50** | 242ms | 243ms | 373ms | 1,319ms | 2,496ms | 3,304ms |
-| **E2E P95** | 516ms | 539ms | 745ms | 1,844ms | 3,116ms | 4,045ms |
-| **E2E P99** | 516ms | 569ms | 838ms | 2,034ms | 3,334ms | 4,231ms |
+| Metric | Baseline | Light | Medium | Heavy | GPU Sat | Breakpoint | **Extreme** |
+|--------|----------|-------|--------|-------|---------|------------|-------------|
+| **Users** | 1 | 5 | 20 | 50 | 75 | 100 | **150** |
+| **Success Rate** | 100% ✅ | 100% ✅ | 100% ✅ | 100% ✅ | 100% ✅ | 100% ✅ | **100% ✅** |
+| **Total Requests** | 10 | 192 | 2,177 | 4,108 | 3,497 | 5,679 | **4,598** |
+| **Throughput** | 0.33 | 1.45 | 6.44 | 11.00 | 10.99 | 11.18 | **10.96** |
+| **E2E P50** | 242ms | 243ms | 373ms | 1,319ms | 2,496ms | 3,304ms | **5,712ms** |
+| **E2E P95** | 516ms | 539ms | 745ms | 1,844ms | 3,116ms | 4,045ms | **6,704ms** |
+| **E2E P99** | 516ms | 569ms | 838ms | 2,034ms | 3,334ms | 4,231ms | **7,060ms** |
 
 ### Key Findings
 
-1. ✅ **System maintains 100% success rate** across ALL load levels (1-100 concurrent users)
-2. ✅ **No breakpoint found** - System handles 100 users without failures
-3. ⚠️ **Throughput plateaus at ~11 req/s** beyond 50 users (GPU saturation)
-4. ⚠️ **Latency increases significantly**: E2E P50 goes from 242ms → 3,304ms (13.6x) at 100 users
-5. 🔴 **GPU is saturated**: Throughput stops scaling beyond 50 users despite 2x more users
-6. 📊 **Bottleneck identified**: LLM TTFT shows most degradation (29x at 100 users)
+1. ✅ **System maintains 100% success rate** across ALL load levels (1-150 concurrent users)
+2. ✅ **No breakpoint found** - System handles 150 users without failures
+3. 🔴 **Throughput hard ceiling at ~11 req/s** - unchanged from 50 to 150 users (GPU-bound)
+4. ⚠️ **Latency scales with queue depth**: E2E P50 242ms → 5,712ms (23.6x) at 150 users
+5. ✅ **HPA works correctly**: Gateway 1→5 pods, NIM 1→2 pods under extreme load
+6. 📊 **Primary bottleneck confirmed**: LLM TTFT (queue depth) - 60x degradation at 150 users
 
 ---
 
@@ -158,6 +158,49 @@
 - LLM TTFT is 33.9x baseline (44ms → 1,493ms) - massive queuing
 - Total request duration approaching 10 seconds
 - **Verdict**: System is highly resilient but severely latency-degraded
+
+---
+
+### 7. Extreme Stress Test (150 Users) ✅ NEW (2025-01-04)
+
+**Configuration**: 150 users, 90s ramp, 300s hold, 30s ramp-down, **0.25s think time** (most aggressive)
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 5,712ms | 6,704ms | 7,060ms | 7,636ms |
+| ASR | 3,236ms | 3,766ms | 3,995ms | 4,607ms |
+| LLM TTFT | 2,655ms | 3,147ms | 3,359ms | 3,962ms |
+| LLM Total | 5,864ms | 9,638ms | 10,129ms | 10,997ms |
+| TTS | 3,006ms | 3,693ms | 4,000ms | 4,592ms |
+| **Total Duration** | ~12s | ~15s | ~16s | ~18s |
+
+**HPA Behavior Observed**:
+- ✅ Gateway scaled: 1 → **5 pods** (max)
+- ✅ NIM scaled: 1 → **2 pods** (max, 2nd pod still warming up)
+- ⚠️ NIM queue depth hit 59 (threshold: 50)
+- ⚠️ Gateway CPU hit 160% (threshold: 70%)
+
+**Key Findings**:
+1. ✅ **100% success rate** at 3x heavy load - system is extremely resilient
+2. 🔴 **Throughput still capped at ~11 req/s** - GPU hard ceiling confirmed
+3. 🔴 **LLM TTFT exploded**: 489ms → 2,655ms (5.4x from heavy test)
+4. ⚠️ **All components degraded ~3-5x** - system-wide saturation
+5. ✅ **HPA triggered correctly** - both Gateway and NIM scaled to max
+6. 📊 **No new bottleneck discovered** - LLM/GPU remains the only ceiling
+
+**New Insight - Queue Depth Explosion**:
+```
+Users   | LLM TTFT | Interpretation
+--------|----------|------------------
+50      | 489ms    | Moderate queuing
+100     | 1,493ms  | Heavy queuing
+150     | 2,655ms  | Queue depth explosion (5.4x from heavy)
+```
+
+**Verdict**: System is **production-ready** for any load level with proper SLA expectations:
+- 50 users: P95 < 2s ✅
+- 100 users: P95 < 5s ⚠️
+- 150 users: P95 < 7s 🔴
 
 ---
 

@@ -735,7 +735,8 @@ kubectl get svc -n voice-workflow meta-llama3-8b-instruct --show-labels
 ```bash
 # Clear stale claimRef
 kubectl patch pv nim-voice-pv -p '{"spec":{"claimRef": null}}'
-kubectl patch pv riva-voice-pv -p '{"spec":{"claimRef": null}}'
+kubectl patch pv asr-nim-pv -p '{"spec":{"claimRef": null}}'
+kubectl patch pv tts-nim-pv -p '{"spec":{"claimRef": null}}'
 ```
 
 ### Metrics endpoint returns "Not Found"

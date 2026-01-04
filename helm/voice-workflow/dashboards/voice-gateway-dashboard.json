@@ -253,7 +253,7 @@
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
       "id": 2,
       "panels": [],
-      "title": "🖥️ GPU Usage (3 GPUs: LLM x2, Triton/Riva)",
+      "title": "🖥️ GPU Usage (3 GPUs: LLM, ASR, TTS)",
       "type": "row"
     },
     {
@@ -271,7 +271,7 @@
         },
         "overrides": [
           { "matcher": { "id": "byRegexp", "options": ".*LLM.*" }, "properties": [{ "id": "color", "value": { "fixedColor": "purple", "mode": "fixed" } }] },
-          { "matcher": { "id": "byRegexp", "options": ".*Triton.*" }, "properties": [{ "id": "color", "value": { "fixedColor": "blue", "mode": "fixed" } }] }
+          { "matcher": { "id": "byRegexp", "options": ".*asr.*|.*tts.*" }, "properties": [{ "id": "color", "value": { "fixedColor": "blue", "mode": "fixed" } }] }
         ]
       },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
@@ -279,7 +279,7 @@
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_GPU_UTIL{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"meta-llama.*\"}", "legendFormat": "LLM: {{pod}}", "refId": "A" },
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_GPU_UTIL{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"triton.*\"}", "legendFormat": "Triton: {{pod}}", "refId": "B" }
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_GPU_UTIL{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"asr-nim.*|tts-nim.*\"}", "legendFormat": "{{pod}}", "refId": "B" }
       ],
       "title": "GPU Utilization by Workload",
       "type": "timeseries"
@@ -302,7 +302,7 @@
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_FB_USED{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"meta-llama.*\"} / 1024", "legendFormat": "LLM: {{pod}}", "refId": "A" },
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_FB_USED{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"triton.*\"} / 1024", "legendFormat": "Triton: {{pod}}", "refId": "B" }
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_FB_USED{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"asr-nim.*|tts-nim.*\"} / 1024", "legendFormat": "{{pod}}", "refId": "B" }
       ],
       "title": "GPU Memory Usage (GB)",
       "type": "timeseries"
@@ -329,8 +329,8 @@
       "gridPos": { "h": 4, "w": 4, "x": 4, "y": 31 },
       "id": 6,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "avg(DCGM_FI_DEV_GPU_TEMP{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"triton.*\"})", "legendFormat": "", "refId": "A" }],
-      "title": "Triton GPU Temp",
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "avg(DCGM_FI_DEV_GPU_TEMP{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"asr-nim.*|tts-nim.*\"})", "legendFormat": "", "refId": "A" }],
+      "title": "ASR/TTS GPU Temp",
       "type": "stat"
     },
     {

@@ -5,7 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - 2026-01-04
+
+Observability and documentation cleanup release.
+
+### Fixed
+- **Grafana Dashboard**: Updated queries from Triton/Riva to ASR/TTS NIMs
+  - GPU utilization now tracks `asr-nim` and `tts-nim` pods
+  - GPU memory and temperature panels updated
+  - Panel titles reflect NIM architecture
+- **OBSERVABILITY.md**: Fixed stale PV references
+
+### Verified
+- Heavy load test: 100% success rate, 3.13 req/s @ 50 users
+
+---
+
+## [1.0.0] - 2026-01-04
+
+**Full NIM Migration** - Production-ready voice-to-voice pipeline with NVIDIA NIMs.
 
 ### Added
 - **NIM Migration Complete**: Migrated from Riva SDK to full NIM stack
@@ -23,23 +41,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `ASR_URI`: `asr-nim:50051` (Parakeet 1.1B - 25 languages)
   - `TTS_URI`: `tts-nim:50051` (Magpie Multilingual)
 - Gateway image versioned as `v1.0.0` for NIM architecture
-- Updated all documentation to reflect NIM architecture
+- Updated all 16 documentation files to reflect NIM architecture
 - ConfigMap updated with service endpoint configuration
 
 ### Removed
 - **Old Riva SDK deployment**:
   - Deleted `scripts/deploy_riva.sh`
   - Deleted `k8s/infra/riva-values.yaml`
-  - Deleted `helm/riva-api/` Helm chart
-- Removed stale Riva references from documentation
+  - Deleted `helm/riva-api/` Helm chart (17 files)
+- Removed all stale Riva/Triton references from codebase
 
-### Migration Status
-- [x] Phase 1: Deploy ASR NIM ✅
-- [x] Phase 2: Gateway uses ASR NIM ✅
-- [x] Phase 3: Deploy TTS NIM ✅
-- [x] Phase 4: Gateway uses TTS NIM ✅
-- [x] Phase 5: Cleanup old Riva, documentation ✅
-- [ ] Phase 6: Tag v1.0.0 release
+### Breaking Changes
+- `RIVA_URI` environment variable deprecated → Use `ASR_URI` and `TTS_URI`
+- Old Riva deployment scripts no longer work
 
 ---
 

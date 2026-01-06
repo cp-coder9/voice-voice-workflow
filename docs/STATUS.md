@@ -1,7 +1,7 @@
 # Project Status
 
 > **Last Updated**: 2026-01-06  
-> **Current Version**: 1.0.0
+> **Current Version**: 1.2.0
 
 Quick reference for what's deployed, what's working, and known limitations.
 
@@ -12,7 +12,7 @@ Quick reference for what's deployed, what's working, and known limitations.
 ```
 ┌─────────┐     ┌─────────────────┐     ┌──────────────┐     ┌─────────────────┐     ┌─────────────┐
 │  User   │────►│    ASR NIM      │────►│   LLM NIM    │────►│    TTS NIM      │────►│    User     │
-│ (Voice) │     │ Parakeet 1.1B   │     │ Llama 3.1 8B │     │ Magpie TTS      │     │  (Speaker)  │
+│ (Voice) │     │ Parakeet 1.1B   │     │ Qwen 2.5 7B  │     │ Magpie TTS      │     │  (Speaker)  │
 └─────────┘     └─────────────────┘     └──────────────┘     └─────────────────┘     └─────────────┘
                         ▲                       │                     ▲
                         └───────────────────────┴─────────────────────┘
@@ -26,7 +26,7 @@ Quick reference for what's deployed, what's working, and known limitations.
 | Component | Status | Details |
 |-----------|--------|---------|
 | **ASR NIM** | ✅ Working | Parakeet 1.1B RNNT, 25 languages |
-| **LLM NIM** | ✅ Working | Llama 3.1 8B Instruct |
+| **LLM NIM** | ✅ Working | Qwen 2.5 7B Instruct |
 | **TTS NIM** | ✅ Working | Magpie TTS Multilingual |
 | **Gateway** | ✅ Working | Python async gRPC |
 | **K8s Deployment** | ✅ Working | Helm chart, NIM Operator |
@@ -42,13 +42,13 @@ Quick reference for what's deployed, what's working, and known limitations.
 |---------|-------------------|-----|
 | ASR NIM | `asr-nim:50051` | GPU 1 (A100) |
 | TTS NIM | `tts-nim:50051` | GPU 2 (A100) |
-| LLM NIM | `meta-llama3-8b-instruct:8000` | GPU 0 (A100) |
+| LLM NIM | `qwen-2-5-7b-instruct:8000` | GPU 0 (A100) |
 | Gateway | `voice-gateway-gateway:50051` | None |
 
 ### GPU Allocation
 
 ```
-GPU 0: LLM NIM (Llama 3.1 8B)   - ~20GB VRAM
+GPU 0: LLM NIM (Qwen 2.5 7B)    - ~20GB VRAM
 GPU 1: ASR NIM (Parakeet 1.1B)  - ~10GB VRAM  
 GPU 2: TTS NIM (Magpie)         - ~13GB VRAM
 ```

@@ -46,7 +46,7 @@ config:
   # Controls the AI response generation behavior
   llm:
     # Model identifier - must match deployed NIM
-    # Currently deployed: meta/llama-3.1-8b-instruct (Llama 3.1 8B Instruct)
+    # Currently deployed: qwen/qwen-2.5-7b-instruct (Qwen 2.5 7B Instruct)
     model: "qwen/qwen-2.5-7b-instruct"
     
     temperature: "0.3"        # Controls randomness in responses
@@ -191,7 +191,7 @@ gateway:
     # TTS NIM endpoint (Magpie TTS Multilingual)
     ttsUri: "tts-nim:50051"
     
-    # LLM NIM endpoint (http://qwen-2-5-7b-instruct:8000/v1- OpenAI-compatible API)
+    # LLM NIM endpoint (Qwen 2.5 7B - OpenAI-compatible API)
     nimUrl: "http://qwen-2-5-7b-instruct:8000/v1"
 
   # ---------------------------------------------------------------------------

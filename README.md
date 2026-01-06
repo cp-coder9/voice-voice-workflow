@@ -3,7 +3,7 @@
 A scalable, low-latency Voice-to-Voice AI pipeline using NVIDIA NIMs on Kubernetes.
 
 [![Status](https://img.shields.io/badge/status-production-brightgreen)]()
-[![Version](https://img.shields.io/badge/version-1.0.0-blue)]()
+[![Version](https://img.shields.io/badge/version-1.2.0-blue)]()
 [![K8s](https://img.shields.io/badge/kubernetes-ready-blue)]()
 
 ## Overview
@@ -13,7 +13,7 @@ Real-time voice conversation system where users speak naturally and receive spok
 ```
 ┌─────────┐     ┌─────────────────┐     ┌──────────────┐     ┌─────────────────┐     ┌─────────────┐
 │  User   │────►│    ASR NIM      │────►│   LLM NIM    │────►│    TTS NIM      │────►│    User     │
-│ (Voice) │     │ Parakeet 1.1B   │     │ Llama 3.1 8B │     │ Magpie TTS      │     │  (Speaker)  │
+│ (Voice) │     │ Parakeet 1.1B   │     │ Qwen 2.5 7B  │     │ Magpie TTS      │     │  (Speaker)  │
 └─────────┘     └─────────────────┘     └──────────────┘     └─────────────────┘     └─────────────┘
                         ▲                       │                     ▲
                         └───────────────────────┴─────────────────────┘
@@ -22,7 +22,7 @@ Real-time voice conversation system where users speak naturally and receive spok
 
 ### Key Features
 
-- **Full NIM Stack**: Parakeet 1.1B ASR + Magpie TTS + Llama 3.1 8B LLM
+- **Full NIM Stack**: Parakeet 1.1B ASR + Magpie TTS + Qwen 2.5 7B LLM
 - **Multilingual**: 25 languages supported (ASR + TTS)
 - **Real-time Streaming**: gRPC bidirectional streaming for minimal latency
 - **Independent Scaling**: ASR, TTS, LLM scale independently
@@ -34,7 +34,7 @@ Real-time voice conversation system where users speak naturally and receive spok
 | Component | Technology | Model |
 |-----------|------------|-------|
 | ASR | NVIDIA NIM | Parakeet 1.1B RNNT Multilingual |
-| LLM | NVIDIA NIM | Llama 3.1 8B Instruct |
+| LLM | NVIDIA NIM | Qwen 2.5 7B Instruct |
 | TTS | NVIDIA NIM | Magpie TTS Multilingual |
 | Gateway | Python + gRPC + asyncio | - |
 | Orchestration | Kubernetes + NIM Operator | - |
@@ -86,13 +86,13 @@ cd voice-client && uv run test_mic_client.py
 |---------|----------|-----|
 | ASR NIM | `asr-nim:50051` | 1x A100 |
 | TTS NIM | `tts-nim:50051` | 1x A100 |
-| LLM NIM | `meta-llama3-8b-instruct:8000` | 1x A100 |
+| LLM NIM | `qwen-2-5-7b-instruct:8000` | 1x A100 |
 | Gateway | `voice-gateway-gateway:50051` | None |
 
 ### GPU Allocation
 
 ```
-GPU 0: LLM NIM (Llama 3.1 8B) - ~20GB VRAM
+GPU 0: LLM NIM (Qwen 2.5 7B) - ~20GB VRAM
 GPU 1: ASR NIM (Parakeet 1.1B) - ~6GB VRAM
 GPU 2: TTS NIM (Magpie) - ~8GB VRAM
 ```
@@ -152,7 +152,9 @@ voice-voice-workflow/
 
 | Version | Description |
 |---------|-------------|
-| **v1.0.0** | Full NIM stack (Parakeet 1.1B + Magpie TTS + Llama 3.1 8B) |
+| **v1.2.0** | Swap LLM to Qwen 2.5 7B Instruct |
+| v1.1.1 | Fix PV/PVC deployment, MIG support |
+| v1.0.0 | Full NIM stack (Parakeet 1.1B + Magpie TTS + Llama 3.1 8B) |
 | v0.6.0 | LLM parameter optimization |
 | v0.5.1 | Initial release with Riva SDK |
 

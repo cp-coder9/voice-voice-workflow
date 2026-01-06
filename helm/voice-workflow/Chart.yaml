@@ -2,8 +2,8 @@ apiVersion: v2
 name: voice-workflow
 description: End-to-End Hindi Voice-to-Voice Workflow
 type: application
-version: 1.1.1
-appVersion: "1.1.1"
+version: 1.2.0
+appVersion: "1.2.0"
 # Dependencies removed as we manage Riva externally
 # dependencies:
 #   - name: riva-server

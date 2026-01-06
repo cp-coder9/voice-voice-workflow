@@ -7,18 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Explored & Deferred
-- **MIG (Multi-Instance GPU)**: Investigated GPU partitioning for ASR/TTS
-  - Goal: Consolidate ASR + TTS onto one GPU (2x 3g.40gb MIG instances)
-  - **Deferred** due to Bright Cluster Manager (BCM) conflict
-  - BCM's `nv-hostengine` keeps GPUs busy, preventing MIG mode change via K8s
-  - See [ADR-002: GPU Partitioning](docs/decisions/ADR-002-gpu-partitioning.md)
-  - **Recommendation**: Use BCM native MIG config during maintenance window if needed
-
 ### Current GPU Configuration
 - GPU 0: ASR NIM (13.8 GB / 80 GB)
 - GPU 1: TTS NIM (9.6 GB / 80 GB)
-- GPU 2: LLM NIM (75 GB / 80 GB)
+- GPU 2: LLM NIM - Qwen 2.5 7B (~20 GB / 80 GB)
+
+---
+
+## [1.2.0] - 2026-01-06
+
+**LLM Model Swap** - Replace Llama 3.1 8B with Qwen 2.5 7B Instruct.
+
+### Changed
+- **LLM NIM**: Swapped from Llama 3.1 8B to Qwen 2.5 7B Instruct
+  - Image: `nvcr.io/nim/qwen/qwen-2.5-7b-instruct:latest`
+  - Model: `qwen/qwen-2.5-7b-instruct`
+  - Service: `qwen-2-5-7b-instruct:8000`
+- Updated NIMService manifest (`k8s/infra/nim-llm.yaml`)
+- Updated Helm values with new model name and service URL
+- Updated all documentation to reflect new LLM
+
+### Notes
+- Tested and verified working in production
+- No breaking changes to API or gateway
+
+---
+
+## [1.1.1] - 2026-01-05
+
+Fix PV/PVC deployment and add MIG support documentation.
+
+### Added
+- MIG deployment option (`scripts/deploy_mig.sh`)
+- Standard deployment script (`scripts/deploy_standard.sh`)
+- MIG setup guide (`docs/guides/MIG_SETUP.md`)
+- MIG-specific NIM manifests (`asr-nim-mig.yaml`, `tts-nim-mig.yaml`)
+
+### Fixed
+- PV/PVC deployment issues for local storage
 
 ---
 
@@ -137,6 +163,10 @@ Initial tagged release. Production baseline with full E2E voice-to-voice pipelin
 
 ---
 
-[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.1.1...v1.2.0
+[1.1.1]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v0.6.0...v1.0.0
 [0.6.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/SDcodehub/voice-voice-workflow/releases/tag/v0.5.1

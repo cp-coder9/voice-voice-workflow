@@ -99,14 +99,23 @@ GPU 2: TTS NIM (Magpie) - ~8GB VRAM
 
 ## Documentation
 
+### Quick Links
+
+| Document | Description |
+|----------|-------------|
+| [**Roadmap**](docs/ROADMAP.md) | What's next (Now / Next / Later) |
+| [**Status**](docs/STATUS.md) | What's working today, benchmarks, known issues |
+| [Changelog](CHANGELOG.md) | Version history |
+
+### Guides
+
 | Document | Description |
 |----------|-------------|
 | [Deployment Guide](docs/guides/DEPLOYMENT.md) | Full K8s deployment instructions |
-| [NIM Migration Plan](docs/guides/NIM_MIGRATION_PLAN.md) | Migration from Riva SDK to NIMs |
 | [Client Setup](docs/guides/CLIENT_SETUP.md) | Mac/mobile client configuration |
 | [Observability Guide](docs/guides/OBSERVABILITY.md) | Prometheus, Grafana, GPU metrics |
+| [Voice UX Best Practices](docs/guides/VOICE_UX_BEST_PRACTICES.md) | Design principles for natural voice |
 | [Configuration Reference](docs/reference/CONFIGURATION.md) | All config options |
-| [Roadmap](docs/ROADMAP.md) | Project phases & future plans |
 
 ## Project Structure
 
@@ -114,9 +123,12 @@ GPU 2: TTS NIM (Magpie) - ~8GB VRAM
 voice-voice-workflow/
 ├── README.md                 # This file
 ├── CHANGELOG.md              # Version history
-├── docs/                     # Documentation
+├── docs/
+│   ├── ROADMAP.md            # What's next (Now/Next/Later)
+│   ├── STATUS.md             # What's working, benchmarks, issues
 │   ├── decisions/            # Architecture Decision Records
 │   ├── guides/               # How-to guides
+│   │   └── features/         # Detailed feature specs
 │   └── reference/            # Reference documentation
 ├── helm/voice-workflow/      # Gateway Helm chart
 ├── k8s/

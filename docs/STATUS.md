@@ -1,0 +1,212 @@
+# Project Status
+
+> **Last Updated**: 2026-01-06  
+> **Current Version**: 1.0.0
+
+Quick reference for what's deployed, what's working, and known limitations.
+
+---
+
+## System Overview
+
+```
+┌─────────┐     ┌─────────────────┐     ┌──────────────┐     ┌─────────────────┐     ┌─────────────┐
+│  User   │────►│    ASR NIM      │────►│   LLM NIM    │────►│    TTS NIM      │────►│    User     │
+│ (Voice) │     │ Parakeet 1.1B   │     │ Llama 3.1 8B │     │ Magpie TTS      │     │  (Speaker)  │
+└─────────┘     └─────────────────┘     └──────────────┘     └─────────────────┘     └─────────────┘
+                        ▲                       │                     ▲
+                        └───────────────────────┴─────────────────────┘
+                                    Voice Gateway (Orchestrator)
+```
+
+---
+
+## Working Components ✅
+
+| Component | Status | Details |
+|-----------|--------|---------|
+| **ASR NIM** | ✅ Working | Parakeet 1.1B RNNT, 25 languages |
+| **LLM NIM** | ✅ Working | Llama 3.1 8B Instruct |
+| **TTS NIM** | ✅ Working | Magpie TTS Multilingual |
+| **Gateway** | ✅ Working | Python async gRPC |
+| **K8s Deployment** | ✅ Working | Helm chart, NIM Operator |
+| **Mac Client** | ✅ Working | PyAudio test clients (v1, v2, minimal) |
+
+---
+
+## Infrastructure
+
+### Services & Endpoints
+
+| Service | Internal Endpoint | GPU |
+|---------|-------------------|-----|
+| ASR NIM | `asr-nim:50051` | GPU 1 (A100) |
+| TTS NIM | `tts-nim:50051` | GPU 2 (A100) |
+| LLM NIM | `meta-llama3-8b-instruct:8000` | GPU 0 (A100) |
+| Gateway | `voice-gateway-gateway:50051` | None |
+
+### GPU Allocation
+
+```
+GPU 0: LLM NIM (Llama 3.1 8B)   - ~20GB VRAM
+GPU 1: ASR NIM (Parakeet 1.1B)  - ~10GB VRAM  
+GPU 2: TTS NIM (Magpie)         - ~13GB VRAM
+```
+
+### Autoscaling (HPA)
+
+| Component | Min | Max | Trigger |
+|-----------|-----|-----|---------|
+| Gateway | 1 | 5 | `active_streams > 10` or CPU > 70% |
+| LLM NIM | 1 | 2 | `gpu_utilization > 50%` or `requests_waiting > 1` |
+
+---
+
+## Production Features ✅
+
+| Feature | Status | Details |
+|---------|--------|---------|
+| Resource Limits | ✅ | 50m/500m CPU, 128Mi/512Mi memory |
+| Health Probes | ✅ | TCP socket liveness/readiness |
+| Graceful Shutdown | ✅ | 10s grace period, SIGTERM handling |
+| ConfigMap | ✅ | Runtime tunable (temp, prompt, max_tokens) |
+| Pod Disruption Budget | ✅ | Blocks voluntary disruptions |
+| Secrets | ✅ | Helm template + existing secret ref |
+| Security Context | ✅ | Non-root (UID 1000), read-only FS, drop caps |
+
+---
+
+## Performance Benchmarks
+
+Tested 2026-01-04 with load testing framework.
+
+### Latency by Load
+
+| Users | E2E P50 | E2E P95 | Throughput | Success |
+|-------|---------|---------|------------|---------|
+| 50 | 1,311ms | 1,836ms | 11.1 req/s | 100% ✅ |
+| 100 | 3,300ms | 4,000ms | 11.0 req/s | 100% ✅ |
+| 150 | 5,712ms | 6,704ms | 10.96 req/s | 100% ✅ |
+
+### Component Latency (50 users)
+
+| Component | P50 | P95 |
+|-----------|-----|-----|
+| ASR | 1,057ms | - |
+| LLM TTFT | 489ms | - |
+| LLM Total | 1,335ms | - |
+| TTS | 778ms | - |
+
+### Key Finding
+
+**Throughput is GPU-bound at ~11 req/s** regardless of user count. Latency increases with queue depth, but throughput stays constant.
+
+---
+
+## Known Issues
+
+### Issue 1: Echo/Feedback Loop (Speaker Mode)
+
+**Problem**: Mic picks up TTS output when using speakers, creating infinite loop.
+
+**Workaround**: Use headphones.
+
+**Future Fix**: WebRTC AEC or platform-native echo cancellation.
+
+### Issue 2: No Barge-In Support
+
+**Problem**: Can't interrupt assistant during long responses.
+
+**Workaround**: Wait for response to complete.
+
+**Future Fix**: [Barge-In Support](guides/features/BARGE_IN_SUPPORT.md) planned.
+
+### Issue 3: Stateless Conversations
+
+**Problem**: Each turn has no memory of previous turns.
+
+**Workaround**: Repeat context in each query.
+
+**Future Fix**: [Conversation Memory](guides/features/CONVERSATION_MEMORY.md) planned.
+
+### Issue 4: Half-Duplex Architecture
+
+**Problem**: System can't listen while speaking.
+
+**Impact**: Less natural conversation flow.
+
+**Future Fix**: Full-duplex with state machine (long-term).
+
+---
+
+## Observability
+
+### Metrics (Prometheus)
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `voice_gateway_asr_latency_seconds` | Histogram | ASR processing time |
+| `voice_gateway_llm_ttft_seconds` | Histogram | LLM time to first token |
+| `voice_gateway_llm_total_seconds` | Histogram | LLM total generation |
+| `voice_gateway_tts_latency_seconds` | Histogram | TTS synthesis time |
+| `voice_gateway_e2e_latency_seconds` | Histogram | End-to-end latency |
+| `voice_gateway_active_streams` | Gauge | Concurrent streams |
+| `voice_gateway_requests_total` | Counter | Request count by status |
+
+### Dashboards (Grafana)
+
+- Voice Gateway Dashboard (custom)
+- DCGM GPU Metrics (ID: 12239)
+- Token Usage & Optimization panels
+
+### Ports
+
+| Service | Port | Purpose |
+|---------|------|---------|
+| Gateway gRPC | 50051 | Main API |
+| Gateway Metrics | 8080 | Prometheus scrape |
+
+---
+
+## Client Usage
+
+```bash
+# Development/Debug (shows everything)
+uv run test_mic_client.py
+
+# Normal usage (clean turn-based)
+uv run test_mic_client_v2.py
+
+# Demo mode (audio-only, animated states)
+uv run test_mic_client_minimal.py
+```
+
+---
+
+## Configuration
+
+Key environment variables (via ConfigMap):
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `LLM_TEMPERATURE` | 0.3 | Response randomness |
+| `LLM_MAX_TOKENS` | 512 | Max response length |
+| `LLM_SYSTEM_PROMPT` | (voice-optimized) | System instructions |
+| `ASR_URI` | `asr-nim:50051` | ASR endpoint |
+| `TTS_URI` | `tts-nim:50051` | TTS endpoint |
+| `LLM_SERVICE_URL` | `http://...:8000/v1` | LLM endpoint |
+
+---
+
+## Documentation Index
+
+| Document | Description |
+|----------|-------------|
+| [ROADMAP.md](ROADMAP.md) | What's next |
+| [CHANGELOG.md](../CHANGELOG.md) | Version history |
+| [DEPLOYMENT.md](guides/DEPLOYMENT.md) | K8s deployment guide |
+| [CLIENT_SETUP.md](guides/CLIENT_SETUP.md) | Client configuration |
+| [LOAD_TESTING.md](guides/LOAD_TESTING.md) | Load test framework |
+| [HPA_DESIGN_ANALYSIS.md](guides/HPA_DESIGN_ANALYSIS.md) | Autoscaling design |
+| [VOICE_UX_BEST_PRACTICES.md](guides/VOICE_UX_BEST_PRACTICES.md) | UX guidelines |
+

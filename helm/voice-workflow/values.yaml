@@ -47,7 +47,7 @@ config:
   llm:
     # Model identifier - must match deployed NIM
     # Currently deployed: meta/llama-3.1-8b-instruct (Llama 3.1 8B Instruct)
-    model: "meta/llama-3.1-8b-instruct"
+    model: "qwen/qwen-2.5-7b-instruct"
     
     temperature: "0.3"        # Controls randomness in responses
                               # 0.0 = Deterministic (same input → same output)
@@ -191,8 +191,8 @@ gateway:
     # TTS NIM endpoint (Magpie TTS Multilingual)
     ttsUri: "tts-nim:50051"
     
-    # LLM NIM endpoint (Llama 3.1 8B - OpenAI-compatible API)
-    nimUrl: "http://meta-llama3-8b-instruct:8000/v1"
+    # LLM NIM endpoint (http://qwen-2-5-7b-instruct:8000/v1- OpenAI-compatible API)
+    nimUrl: "http://qwen-2-5-7b-instruct:8000/v1"
 
   # ---------------------------------------------------------------------------
   # Resource Management
@@ -343,4 +343,4 @@ nim:
   tts:
     image: nvcr.io/nim/nvidia/magpie-tts-multilingual:latest
   llm:
-    image: nvcr.io/nim/meta/llama-3.1-8b-instruct:1.3.3
+    image: nvcr.io/nim/qwen/qwen-2.5-7b-instruct:latest

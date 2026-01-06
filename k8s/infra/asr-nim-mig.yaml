@@ -1,0 +1,109 @@
+# =============================================================================
+# ASR NIM Service - MIG Configuration
+# =============================================================================
+# NVIDIA Parakeet 1.1B RNNT Multilingual ASR
+# Supports 25 languages with high accuracy
+#
+# ** MIG VERSION **
+# This manifest uses MIG (Multi-Instance GPU) resource: nvidia.com/mig-3g.40gb
+# Requires MIG to be pre-configured on the GPU node.
+#
+# ASSUMPTION: MIG is already provisioned on GPU 0 with 2x 3g.40gb instances
+#   - MIG Instance 0 (GI: 1, CI: 0): ASR NIM
+#   - MIG Instance 1 (GI: 2, CI: 0): TTS NIM
+#
+# Deploy: kubectl apply -f k8s/infra/asr-nim-mig.yaml
+# Status: kubectl get nimservice asr-nim -n voice-workflow
+# Logs:   kubectl logs -l app=asr-nim -n voice-workflow -f
+# =============================================================================
+---
+apiVersion: apps.nvidia.com/v1alpha1
+kind: NIMService
+metadata:
+  name: asr-nim
+  namespace: voice-workflow
+  labels:
+    app: asr-nim
+    component: speech
+    gpu-mode: mig
+spec:
+  # Container image
+  image:
+    repository: nvcr.io/nim/nvidia/parakeet-1-1b-rnnt-multilingual
+    tag: latest
+    pullPolicy: IfNotPresent
+    pullSecrets:
+      - nvcrimagepullsecret
+  
+  # NGC authentication
+  authSecret: ngc-api
+  
+  # Replicas
+  replicas: 1
+  
+  # Environment variables
+  env:
+    - name: NIM_GRPC_API_PORT
+      value: "50051"
+    - name: NIM_HTTP_API_PORT
+      value: "9000"
+    - name: NIM_TAGS_SELECTOR
+      value: "mode=str"  # Streaming mode for real-time ASR
+    - name: NIM_CACHE_PATH
+      value: "/opt/nim/.cache"
+  
+  # Service exposure - gRPC API port
+  expose:
+    service:
+      type: ClusterIP
+      port: 50051
+  
+  # GPU resources - MIG instance (3g.40gb = 40GB VRAM, 42 SMs)
+  # ASR NIM uses ~10GB, so 40GB MIG instance is more than enough
+  resources:
+    limits:
+      nvidia.com/mig-3g.40gb: "1"
+    requests:
+      memory: "8Gi"
+      cpu: "2"
+  
+  # Storage - reuse existing PVC
+  storage:
+    pvc:
+      name: asr-nim-cache-pvc
+  
+  # Health probes - use HTTP port 9000 (not gRPC port 50051)
+  # The ASR NIM exposes HTTP health endpoints on port 9000
+  livenessProbe:
+    enabled: true
+    probe:
+      httpGet:
+        path: /v1/health/live
+        port: 9000
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      failureThreshold: 3
+  readinessProbe:
+    enabled: true
+    probe:
+      httpGet:
+        path: /v1/health/ready
+        port: 9000
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      failureThreshold: 3
+  startupProbe:
+    enabled: true
+    probe:
+      httpGet:
+        path: /v1/health/ready
+        port: 9000
+      initialDelaySeconds: 60
+      periodSeconds: 10
+      failureThreshold: 120
+
+  # Autoscaling disabled - MIG instances are fixed
+  scale:
+    hpa:
+      maxReplicas: 0  # Disabled
+

@@ -9,6 +9,7 @@ Complete guide for deploying the Voice-to-Voice Workflow on Kubernetes using NVI
 - **Helm**: v3.x installed
 - **NGC API Key**: Get from [NGC](https://ngc.nvidia.com/)
 - **uv**: Python package manager (for building gateway)
+- **Storage Directories**: Created on GPU node (one-time setup, see below)
 
 ```bash
 # Install uv
@@ -18,36 +19,161 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 export NGC_API_KEY='nvapi-...'
 ```
 
-## Architecture Overview
+---
+
+## One-Time Node Setup (Required)
+
+Before first deployment, create local storage directories on the GPU node. This is a **one-time setup** - directories persist across deployments.
+
+```bash
+# SSH to GPU node
+ssh node001
+
+# Create storage directories for NIM model caches
+sudo mkdir -p /mnt/nim-models/voice-workflow   # LLM NIM cache
+sudo mkdir -p /mnt/nim-models/tts-nim          # TTS NIM cache
+sudo mkdir -p /mnt/riva-models/voice-workflow  # ASR NIM cache
+
+# Set permissions
+sudo chmod -R 777 /mnt/nim-models /mnt/riva-models
+
+# Verify
+ls -la /mnt/nim-models/ /mnt/riva-models/
+```
+
+> **Why?** The deployment uses local PersistentVolumes which require pre-existing directories on the node. Unlike cloud storage, local PVs don't create directories automatically.
+
+---
+
+## Deployment Options
+
+### Option A: MIG Deployment (Recommended for Production)
+
+**Best for**: Production environments where LLM scaling is needed.
+
+ASR + TTS share one GPU via MIG, freeing a GPU for LLM scaling.
 
 ```
-┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│   ASR NIM   │     │   LLM NIM   │     │   TTS NIM   │
-│ Parakeet    │     │ Llama 3.1   │     │  Magpie     │
-│   1.1B      │     │    8B       │     │   TTS       │
-│  (GPU 1)    │     │  (GPU 0)    │     │  (GPU 2)    │
-└──────┬──────┘     └──────┬──────┘     └──────┬──────┘
-       │                   │                   │
-       └───────────────────┼───────────────────┘
-                           │
-                    ┌──────┴──────┐
-                    │   Gateway   │
-                    │  (No GPU)   │
-                    └─────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│ GPU 0: MIG (2x 3g.40gb)                                      │
+│        ├── Instance 0: ASR NIM (~10GB)                       │
+│        └── Instance 1: TTS NIM (~14GB)                       │
+│ GPU 1: LLM NIM (full GPU, ~73GB)                             │
+│ GPU 2: FREE (available for LLM scaling)                      │
+└─────────────────────────────────────────────────────────────┘
 ```
 
-## Deployment Steps
+**⚠️ Requires MIG to be pre-configured.** See [MIG_SETUP.md](MIG_SETUP.md) first.
+
+```bash
+# Deploy all services with MIG
+./scripts/deploy_mig.sh
+
+# Deploy gateway
+./scripts/deploy_gateway.sh
+```
+
+### Option B: Standard Deployment
+
+**Best for**: Development, testing, or when MIG is not available.
+
+Each NIM gets a dedicated full GPU.
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ GPU 0: ASR NIM (full GPU, ~10GB used)                        │
+│ GPU 1: TTS NIM (full GPU, ~14GB used)                        │
+│ GPU 2: LLM NIM (full GPU, ~73GB used)                        │
+└─────────────────────────────────────────────────────────────┘
+```
+
+```bash
+# Deploy all services (standard)
+./scripts/deploy_standard.sh
+
+# Deploy gateway
+./scripts/deploy_gateway.sh
+```
+
+---
+
+## Quick Start (Standard Deployment)
+
+### Step 1: Deploy Infrastructure and NIMs
+
+```bash
+./scripts/deploy_standard.sh
+```
+
+This script:
+1. Creates namespace and PVCs
+2. Creates NGC secrets
+3. Deploys ASR, TTS, and LLM NIMs
+4. Waits for all services to be ready
+
+### Step 2: Deploy Gateway
+
+```bash
+# Set your container registry
+export REGISTRY=docker.io/yourusername
+export IMAGE_TAG=v1.0.0
+
+# Build and push container image
+./scripts/build_gateway.sh
+
+# Deploy to Kubernetes
+./scripts/deploy_gateway.sh
+```
+
+### Step 3: Verify Deployment
+
+```bash
+# Check status
+./scripts/deploy_standard.sh --status
+
+# Or manually
+kubectl get nimservice -n voice-workflow
+kubectl get pods -n voice-workflow
+```
+
+---
+
+## Deployment Scripts Reference
+
+| Script | Description | GPU Configuration |
+|--------|-------------|-------------------|
+| `deploy_mig.sh` | Deploy with MIG | ASR+TTS on MIG, LLM on full GPU |
+| `deploy_standard.sh` | Deploy without MIG | Each NIM on full GPU |
+| `deploy_gateway.sh` | Deploy voice gateway | No GPU required |
+| `deploy_infra.sh` | Deploy only infrastructure | N/A |
+
+### Script Options
+
+```bash
+# Standard Deployment
+./scripts/deploy_standard.sh              # Deploy all
+./scripts/deploy_standard.sh --asr-only   # Deploy only ASR
+./scripts/deploy_standard.sh --tts-only   # Deploy only TTS
+./scripts/deploy_standard.sh --llm-only   # Deploy only LLM
+./scripts/deploy_standard.sh --status     # Show status
+
+# MIG Deployment
+./scripts/deploy_mig.sh                   # Deploy all
+./scripts/deploy_mig.sh --skip-llm        # Deploy ASR + TTS only
+./scripts/deploy_mig.sh --status          # Show status
+```
+
+---
+
+## Manual Deployment
+
+If you prefer manual control:
 
 ### Step 1: Deploy Storage and Namespace
 
 ```bash
 kubectl apply -f k8s/infra/00-namespace-pvc.yaml
 ```
-
-This creates:
-- `voice-workflow` namespace
-- Persistent volumes for NIM model caching on GPU node
-- Storage claims for ASR, TTS, and LLM NIMs
 
 ### Step 2: Create NGC Secrets
 
@@ -67,73 +193,24 @@ kubectl create secret docker-registry nvcrimagepullsecret \
 
 ### Step 3: Deploy NIMs
 
-#### Option A: Using Scripts (Recommended)
-
-```bash
-# Deploy ASR NIM (Parakeet 1.1B - 25 languages)
-./scripts/deploy_asr_nim.sh
-
-# Deploy TTS NIM (Magpie Multilingual)
-./scripts/deploy_tts_nim.sh
-
-# Deploy LLM NIM
-kubectl apply -f k8s/infra/nim-llm.yaml
-```
-
-#### Option B: Manual Deployment
-
+**Standard (full GPUs):**
 ```bash
 kubectl apply -f k8s/infra/asr-nim.yaml
 kubectl apply -f k8s/infra/tts-nim.yaml
 kubectl apply -f k8s/infra/nim-llm.yaml
 ```
 
+**MIG (requires MIG pre-configured):**
+```bash
+kubectl apply -f k8s/infra/asr-nim-mig.yaml
+kubectl apply -f k8s/infra/tts-nim-mig.yaml
+kubectl apply -f k8s/infra/nim-llm.yaml
+```
+
 **Wait time**: 
 - LLM NIM: 5-10 minutes (model download)
 - ASR NIM: 5-10 minutes
-- TTS NIM: 10-20 minutes (TensorRT engine build on first run)
-
-### Step 4: Build and Deploy Gateway
-
-```bash
-# Set your container registry
-export REGISTRY=docker.io/yourusername
-export IMAGE_TAG=v1.0.0
-
-# Build and push container image
-./scripts/build_gateway.sh
-
-# Deploy to Kubernetes
-./scripts/deploy_gateway.sh
-```
-
-### Step 5: Verify Deployment
-
-```bash
-# Check all pods
-kubectl get pods -n voice-workflow
-
-# Expected output:
-# NAME                                       READY   STATUS    AGE
-# asr-nim-xxx                                1/1     Running   ...
-# tts-nim-xxx                                1/1     Running   ...
-# meta-llama3-8b-instruct-xxx                1/1     Running   ...
-# voice-gateway-gateway-xxx                  1/1     Running   ...
-
-# Check NIMService status
-kubectl get nimservice -n voice-workflow
-
-# Check gateway logs
-kubectl logs -n voice-workflow -l app=voice-gateway
-```
-
-### Step 6: Setup Observability (Recommended)
-
-```bash
-./scripts/setup_observability.sh
-```
-
-This creates ServiceMonitors and recording rules for Prometheus.
+- TTS NIM: 10-30 minutes (TensorRT engine build on first run)
 
 ---
 
@@ -150,18 +227,48 @@ This creates ServiceMonitors and recording rules for Prometheus.
 
 ## Resource Requirements
 
-| Component | CPU Request | Memory Request | GPU | VRAM |
-|-----------|-------------|----------------|-----|------|
-| ASR NIM | 2 | 8Gi | 1 | ~6GB |
-| TTS NIM | 2 | 8Gi | 1 | ~8GB |
-| LLM NIM | - | - | 1 | ~20GB |
+### Standard Deployment (3 GPUs)
+
+| Component | CPU | Memory | GPU | VRAM Used |
+|-----------|-----|--------|-----|-----------|
+| ASR NIM | 2 | 8Gi | 1 (full) | ~10GB |
+| TTS NIM | 2 | 8Gi | 1 (full) | ~14GB |
+| LLM NIM | - | - | 1 (full) | ~73GB |
 | Gateway | 50m | 128Mi | - | - |
 
-**Total**: 3x NVIDIA A100 GPUs recommended
+### MIG Deployment (2 GPUs + 1 MIG)
+
+| Component | CPU | Memory | GPU Resource | VRAM Used |
+|-----------|-----|--------|--------------|-----------|
+| ASR NIM | 2 | 8Gi | `mig-3g.40gb` | ~10GB |
+| TTS NIM | 2 | 8Gi | `mig-3g.40gb` | ~14GB |
+| LLM NIM | - | - | 1 (full) | ~73GB |
+| Gateway | 50m | 128Mi | - | - |
 
 ---
 
 ## Troubleshooting
+
+### Pod stuck in ContainerCreating (FailedMount)
+
+**Error**: `path "/mnt/nim-models/tts-nim" does not exist`
+
+The local storage directory doesn't exist on the node. This is a one-time setup issue.
+
+```bash
+# Check pod events
+kubectl describe pod -l app=tts-nim -n voice-workflow | grep -A5 Events
+
+# Fix: Create directory on GPU node
+ssh node001
+sudo mkdir -p /mnt/nim-models/tts-nim
+sudo chmod 777 /mnt/nim-models/tts-nim
+
+# Restart the pod
+kubectl delete pod -l app=tts-nim -n voice-workflow
+```
+
+See [One-Time Node Setup](#one-time-node-setup-required) for all required directories.
 
 ### NIMs not starting
 
@@ -186,6 +293,16 @@ kubectl describe node <gpu-node> | grep nvidia.com/gpu
 kubectl get pods -A -o wide | grep nvidia
 ```
 
+### MIG resources not visible
+
+```bash
+# Check MIG instances on node
+ssh node001 "nvidia-smi mig -lgi"
+
+# Check allocatable MIG resources
+kubectl get node node001 -o jsonpath='{.status.allocatable}' | jq | grep mig
+```
+
 ### TTS NIM slow to start
 
 TTS NIM builds TensorRT engines on first run. This can take 15-30 minutes.
@@ -202,21 +319,9 @@ kubectl logs -l app.kubernetes.io/name=tts-nim -n voice-workflow -f
 kubectl get svc -n voice-workflow
 
 # Test connectivity
-kubectl exec -n voice-workflow -l app=voice-gateway -- \
+kubectl exec -n voice-workflow -it deploy/voice-gateway-gateway -- \
   python -c "import socket; s=socket.socket(); s.connect(('asr-nim', 50051))"
 ```
-
----
-
-## Optional: Autoscaling (HPA)
-
-For production deployments, enable Horizontal Pod Autoscaling:
-
-```bash
-./scripts/setup_autoscaling.sh
-```
-
-See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for details.
 
 ---
 
@@ -241,13 +346,9 @@ kubectl scale deployment/voice-gateway-gateway --replicas=2 -n voice-workflow
 
 ---
 
-## Configuration
+## Related Documentation
 
-For detailed configuration options, see [Configuration Reference](../reference/CONFIGURATION.md).
-
-**Quick config change:**
-```bash
-vim helm/voice-workflow/values.yaml
-./scripts/deploy_gateway.sh
-kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
-```
+- [MIG Setup Guide](MIG_SETUP.md) - Configure MIG on GPU node
+- [MIG Deployment Guide](MIG_IMPLEMENTATION_PLAN.md) - MIG deployment details
+- [Client Setup](CLIENT_SETUP.md) - Testing with voice client
+- [Configuration Reference](../reference/CONFIGURATION.md) - Detailed configuration options

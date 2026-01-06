@@ -1,0 +1,107 @@
+# =============================================================================
+# TTS NIM Service - MIG Configuration
+# =============================================================================
+# NVIDIA Magpie TTS Multilingual
+# High-quality neural text-to-speech with multilingual support
+#
+# ** MIG VERSION **
+# This manifest uses MIG (Multi-Instance GPU) resource: nvidia.com/mig-3g.40gb
+# Requires MIG to be pre-configured on the GPU node.
+#
+# ASSUMPTION: MIG is already provisioned on GPU 0 with 2x 3g.40gb instances
+#   - MIG Instance 0 (GI: 1, CI: 0): ASR NIM
+#   - MIG Instance 1 (GI: 2, CI: 0): TTS NIM
+#
+# Deploy: kubectl apply -f k8s/infra/tts-nim-mig.yaml
+# Status: kubectl get nimservice tts-nim -n voice-workflow
+# Logs:   kubectl logs -l app=tts-nim -n voice-workflow -f
+# =============================================================================
+---
+apiVersion: apps.nvidia.com/v1alpha1
+kind: NIMService
+metadata:
+  name: tts-nim
+  namespace: voice-workflow
+  labels:
+    app: tts-nim
+    component: speech
+    gpu-mode: mig
+spec:
+  # Container image
+  image:
+    repository: nvcr.io/nim/nvidia/magpie-tts-multilingual
+    tag: latest
+    pullPolicy: IfNotPresent
+    pullSecrets:
+      - nvcrimagepullsecret
+  
+  # NGC authentication
+  authSecret: ngc-api
+  
+  # Replicas
+  replicas: 1
+  
+  # Environment variables
+  env:
+    - name: NIM_GRPC_API_PORT
+      value: "50051"
+    - name: NIM_HTTP_API_PORT
+      value: "9000"
+    - name: NIM_CACHE_PATH
+      value: "/model-store"
+  
+  # Service exposure - gRPC API port
+  expose:
+    service:
+      type: ClusterIP
+      port: 50051
+  
+  # GPU resources - MIG instance (3g.40gb = 40GB VRAM, 42 SMs)
+  # TTS NIM uses ~14GB, so 40GB MIG instance is more than enough
+  resources:
+    limits:
+      nvidia.com/mig-3g.40gb: "1"
+    requests:
+      memory: "8Gi"
+      cpu: "2"
+  
+  # Storage - uses PVC bound to PV on node001
+  storage:
+    pvc:
+      name: tts-nim-cache-pvc
+  
+  # Health probes - HTTP health endpoint on port 9000, not gRPC port 50051
+  # TTS needs long startup for TensorRT engine builds (up to 30 min)
+  livenessProbe:
+    enabled: true
+    probe:
+      httpGet:
+        path: /v1/health/live
+        port: 9000
+      initialDelaySeconds: 30
+      periodSeconds: 30
+      failureThreshold: 3
+  readinessProbe:
+    enabled: true
+    probe:
+      httpGet:
+        path: /v1/health/ready
+        port: 9000
+      initialDelaySeconds: 30
+      periodSeconds: 15
+      failureThreshold: 5
+  startupProbe:
+    enabled: true
+    probe:
+      httpGet:
+        path: /v1/health/ready
+        port: 9000
+      initialDelaySeconds: 120
+      periodSeconds: 30
+      failureThreshold: 60  # 60 x 30s = 30 min for TensorRT builds
+
+  # Autoscaling disabled - MIG instances are fixed
+  scale:
+    hpa:
+      maxReplicas: 0  # Disabled
+

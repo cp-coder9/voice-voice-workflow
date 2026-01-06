@@ -1,7 +1,7 @@
 # Project Status
 
 > **Last Updated**: 2026-01-06  
-> **Current Version**: 1.2.0
+> **Current Version**: 1.3.0
 
 Quick reference for what's deployed, what's working, and known limitations.
 

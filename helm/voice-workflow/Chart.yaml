@@ -1,9 +1,12 @@
 apiVersion: v2
 name: voice-workflow
-description: End-to-End Hindi Voice-to-Voice Workflow
+description: End-to-End Voice-to-Voice Workflow
 type: application
-version: 1.2.0
-appVersion: "1.2.0"
+
+# All versions are UNIFIED - one version for entire repo
+# Bump all together: Chart, appVersion, image tag, pyproject.toml
+version: 1.3.0
+appVersion: "1.3.0"
 # Dependencies removed as we manage Riva externally
 # dependencies:
 #   - name: riva-server

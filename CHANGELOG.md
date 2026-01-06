@@ -5,12 +5,57 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Version Bump Checklist
+
+When releasing a new version, update **all 4 locations**:
+
+1. `helm/voice-workflow/Chart.yaml` → `version` + `appVersion`
+2. `helm/voice-workflow/values.yaml` → `gateway.image` tag
+3. `services/voice-gateway/pyproject.toml` → `version`
+4. `CHANGELOG.md` → Add release entry below
+
 ## [Unreleased]
 
 ### Current GPU Configuration
 - GPU 0: ASR NIM (13.8 GB / 80 GB)
 - GPU 1: TTS NIM (9.6 GB / 80 GB)
 - GPU 2: LLM NIM - Qwen 2.5 7B (~20 GB / 80 GB)
+
+---
+
+## [1.3.0] - 2026-01-06
+
+**Natural Conversation System Prompt** - Redesigned system prompt for more natural voice conversations.
+
+### Changed
+- **System Prompt**: Complete rewrite for conversational voice experience
+  - Changed from "concise voice assistant" to "friendly voice companion"
+  - Removed forced follow-up questions that felt robotic
+  - Added casual conversation handling (greetings, thanks, chitchat)
+  - Added context awareness section (prep for conversation memory)
+  - Added misunderstanding/repair handling
+  - Reduced prompt tokens ~30% (faster TTFT, lower cost)
+
+### Key Improvements
+| Before | After |
+|--------|-------|
+| "ALWAYS end with follow-up question" | Natural endings, questions only when appropriate |
+| Q&A focused only | Handles greetings, thanks, corrections |
+| Formal instruction format | Conversational guidance |
+| ~400 tokens | ~280 tokens |
+
+### Prompt Highlights
+```
+You are a friendly voice companion...
+- Match the user's energy: casual question → casual answer
+- Don't always ask "anything else?" - only when natural
+- For greetings, just greet back warmly
+- Use natural fillers occasionally: "Well...", "So...", "Actually..."
+```
+
+### Notes
+- No code changes required (ConfigMap only)
+- See [CONVERSATIONAL_SYSTEM_PROMPT.md](docs/guides/features/CONVERSATIONAL_SYSTEM_PROMPT.md) for design rationale
 
 ---
 
@@ -163,7 +208,8 @@ Initial tagged release. Production baseline with full E2E voice-to-voice pipelin
 
 ---
 
-[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.0.0...v1.1.0

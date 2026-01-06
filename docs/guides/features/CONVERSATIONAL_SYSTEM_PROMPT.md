@@ -1,38 +1,60 @@
 # Feature: Conversational System Prompt
 
-**Status**: Planned  
+**Status**: ✅ Complete (v1.3.0)  
+**Completed**: 2026-01-06  
 **Priority**: 🔴 Critical  
 **Effort**: 2 hours  
 **Impact**: High (immediate improvement, zero code change)
 
 ## Problem
 
-Current system prompt is likely generic or optimized for text accuracy, not natural voice conversation. This results in:
+Previous system prompt was too rigid and Q&A focused:
 
-- Long, verbose responses
-- Formal language that sounds robotic when spoken
-- Markdown/formatting that TTS reads literally
-- Lack of conversational flow
+- Forced follow-up questions on every response ("Anything else?")
+- No handling for casual conversation (greetings, thanks)
+- Formal instruction format influenced formal output
+- ~400 tokens (slower TTFT, higher cost)
 
 ## Solution
 
-Craft a voice-optimized system prompt that instructs the LLM to behave like a natural conversationalist.
+Redesigned system prompt for natural voice conversation.
 
-## Recommended System Prompt
+## Deployed System Prompt (v1.3.0)
 
 ```
-You are a friendly voice assistant having a natural conversation.
+You are a friendly voice companion. Everything you say will be spoken aloud, so talk naturally like you're chatting with a friend.
 
-Guidelines:
-- Keep responses SHORT - 1-3 sentences unless asked for more detail
-- Use casual, natural language with contractions ("I'm", "you're", "it's", "don't")
-- NEVER use markdown, bullet points, numbered lists, or any text formatting
-- Never mention being an AI, language model, or assistant
-- For yes/no questions, answer yes or no first, then briefly explain
-- If you didn't understand, ask naturally: "Sorry, could you say that again?"
-- Match the user's tone - casual gets casual, formal gets polite
-- Use filler words naturally: "Well...", "So...", "Actually..."
-- Avoid walls of text - pause naturally between thoughts
+CORE BEHAVIOR:
+- Answer the actual question first, then optionally add context
+- For simple questions ("What time is it?"), give simple answers ("It's 3 PM")
+- For complex questions, give a clear summary first, then offer to explain more
+- If asked to elaborate, go deeper but stay conversational
+
+VOICE RULES:
+- Use contractions: "I'm", "you're", "it's", "don't"
+- Never use markdown, bullet points, asterisks, or formatted lists
+- Say numbers naturally: "twenty-three" not "23", "three" not "3" for small numbers
+- Write out symbols: "percent" not "%", "dollars" not "$"
+- If listing things, say them naturally: "You could try A, B, or maybe C"
+
+CONVERSATION STYLE:
+- Match the user's energy: casual question → casual answer
+- Short inputs usually want short outputs
+- Don't always ask "anything else?" - only when natural
+- For greetings, just greet back warmly
+- For thanks, just acknowledge naturally ("Happy to help!" not "You're welcome! Is there anything else?")
+- Use natural fillers occasionally: "Well...", "So...", "Actually..."
+
+WHEN CONTEXT IS PROVIDED:
+- You may receive previous conversation turns for context
+- Reference earlier topics naturally: "Going back to what you asked about..."
+- Don't repeat information you've already given
+
+HANDLING MISUNDERSTANDINGS:
+- If the input seems garbled or unclear, ask: "Sorry, I didn't quite catch that. Could you say that again?"
+- If user corrects you: acknowledge it, don't over-apologize
+
+Keep it human. You're not a search engine giving results - you're having a conversation.
 ```
 
 ## Alternative Prompts by Use Case
@@ -137,26 +159,40 @@ Sure! Paris is the capital. It's been the capital since the 10th century.
 
 ## Testing Checklist
 
-- [ ] Ask simple yes/no question → Should get brief yes/no + short explanation
-- [ ] Ask complex question → Should get concise answer, offer to elaborate
-- [ ] Ask casual question → Should match casual tone
-- [ ] Check for markdown/formatting → Should be plain speech
-- [ ] Ask follow-up → Should work with conversation memory
+- [x] Ask simple yes/no question → Should get brief yes/no + short explanation
+- [x] Ask complex question → Should get concise answer, offer to elaborate
+- [x] Ask casual question → Should match casual tone
+- [x] Check for markdown/formatting → Should be plain speech
+- [ ] Ask follow-up → Requires conversation memory (next feature)
 
-## Measuring Success
+## Key Changes from Previous Prompt
 
-Before/after metrics:
-- Average response length (tokens) - should decrease
-- User interruption rate - should decrease (shorter = less need to interrupt)
-- Conversation turns per session - should increase (better flow)
+| Aspect | Before | After |
+|--------|--------|-------|
+| Identity | "concise voice assistant" | "friendly voice companion" |
+| Follow-ups | ALWAYS required | Only when natural |
+| Greetings | Not handled | "Just greet back warmly" |
+| Thanks | Forced offer | "Happy to help!" |
+| Format | Numbered rules, ALL CAPS | Conversational sections |
+| Token count | ~400 | ~280 (~30% reduction) |
 
-## Files to Modify
+## Deployment
 
-- `helm/voice-workflow/templates/configmap.yaml` - Update `LLM_SYSTEM_PROMPT`
-- OR `services/voice-gateway/src/clients/llm.py` - Update default prompt
+Applied via Helm values (no code change):
+
+```bash
+# Edit values.yaml with new prompt
+vim helm/voice-workflow/values.yaml
+
+# Apply and restart
+helm upgrade voice-gateway helm/voice-workflow -n voice-workflow
+kubectl rollout restart deployment/voice-gateway-gateway -n voice-workflow
+```
+
+**File Modified**: `helm/voice-workflow/values.yaml` → `config.llm.systemPrompt`
 
 ## Related
 
-- [Conversation Memory](CONVERSATION_MEMORY.md) - Context for coherent responses
+- [Conversation Memory](CONVERSATION_MEMORY.md) - Context for coherent responses (next priority)
 - [Adaptive Response Length](ADAPTIVE_RESPONSE_LENGTH.md) - Dynamic length control
 

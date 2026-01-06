@@ -3,7 +3,7 @@
 A scalable, low-latency Voice-to-Voice AI pipeline using NVIDIA NIMs on Kubernetes.
 
 [![Status](https://img.shields.io/badge/status-production-brightgreen)]()
-[![Version](https://img.shields.io/badge/version-1.2.0-blue)]()
+[![Version](https://img.shields.io/badge/version-1.3.0-blue)]()
 [![K8s](https://img.shields.io/badge/kubernetes-ready-blue)]()
 
 ## Overview
@@ -152,13 +152,41 @@ voice-voice-workflow/
 
 | Version | Description |
 |---------|-------------|
-| **v1.2.0** | Swap LLM to Qwen 2.5 7B Instruct |
+| **v1.3.0** | Natural conversation system prompt |
+| v1.2.0 | Swap LLM to Qwen 2.5 7B Instruct |
 | v1.1.1 | Fix PV/PVC deployment, MIG support |
-| v1.0.0 | Full NIM stack (Parakeet 1.1B + Magpie TTS + Llama 3.1 8B) |
+| v1.0.0 | Full NIM stack (Parakeet 1.1B + Magpie TTS) |
 | v0.6.0 | LLM parameter optimization |
-| v0.5.1 | Initial release with Riva SDK |
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed changes.
+
+### Versioning Strategy
+
+**Unified versioning** - one version everywhere for simplicity.
+
+#### Files to Update on Version Bump
+
+```
+1. helm/voice-workflow/Chart.yaml      → version + appVersion
+2. helm/voice-workflow/values.yaml     → gateway.image tag
+3. services/voice-gateway/pyproject.toml → version
+4. CHANGELOG.md                         → Add release entry
+5. README.md                            → Version badge (optional)
+```
+
+#### Release Checklist
+
+```bash
+# 1. Update all 4 version locations above (e.g., v1.4.0)
+
+# 2. Build and push image
+./scripts/build_gateway.sh
+docker tag docker.io/sagdesai/voice-gateway:latest docker.io/sagdesai/voice-gateway:v1.4.0
+docker push docker.io/sagdesai/voice-gateway:v1.4.0
+
+# 3. Deploy
+helm upgrade voice-gateway helm/voice-workflow -n voice-workflow
+```
 
 ## Performance
 

@@ -1,7 +1,7 @@
 # Project Roadmap
 
 > **Last Updated**: 2026-01-06  
-> **Current Version**: 1.0.0 (Full NIM Stack)
+> **Current Version**: 1.3.0 (Natural Conversation Prompt)
 
 ## Overview
 
@@ -19,13 +19,10 @@ What we're working on right now.
 | Feature | Priority | Effort | Owner | Detail |
 |---------|----------|--------|-------|--------|
 | Conversation Memory | 🔴 Critical | 1 day | - | [→](guides/features/CONVERSATION_MEMORY.md) |
-| Conversational System Prompt | 🔴 Critical | 2 hrs | - | [→](guides/features/CONVERSATIONAL_SYSTEM_PROMPT.md) |
 
-### Why These First?
+### Why This First?
 
-1. **Conversation Memory** - Without this, every turn is stateless. Users can't say "What about X?" referring to previous context. This is the #1 reason conversations feel robotic.
-
-2. **System Prompt** - Quick config change that immediately improves response quality. No code needed.
+**Conversation Memory** - Without this, every turn is stateless. Users can't say "What about X?" referring to previous context. This is the #1 remaining reason conversations feel robotic.
 
 ---
 
@@ -85,9 +82,10 @@ Completed in last 30 days. Full history in [CHANGELOG.md](../CHANGELOG.md).
 
 | Version | Date | Highlights |
 |---------|------|------------|
-| **1.0.0** | 2026-01-04 | Full NIM stack (Parakeet 1.1B ASR + Magpie TTS) |
-| 0.6.0 | 2025-12-31 | LLM parameter optimization (max_tokens, temperature) |
-| 0.5.0 | 2025-12-30 | HPA with custom metrics (Prometheus Adapter) |
+| **1.3.0** | 2026-01-06 | Natural conversation system prompt |
+| 1.2.0 | 2026-01-06 | Swap LLM to Qwen 2.5 7B |
+| 1.1.1 | 2026-01-05 | Fix PV/PVC, MIG support |
+| 1.0.0 | 2026-01-04 | Full NIM stack (Parakeet 1.1B ASR + Magpie TTS) |
 
 ---
 
@@ -97,8 +95,8 @@ All features have detailed implementation specs in `docs/guides/features/`:
 
 | Feature | Status | Page |
 |---------|--------|------|
+| System Prompt | ✅ Done (v1.3.0) | [CONVERSATIONAL_SYSTEM_PROMPT.md](guides/features/CONVERSATIONAL_SYSTEM_PROMPT.md) |
 | Conversation Memory | 📋 Planned | [CONVERSATION_MEMORY.md](guides/features/CONVERSATION_MEMORY.md) |
-| System Prompt | 📋 Planned | [CONVERSATIONAL_SYSTEM_PROMPT.md](guides/features/CONVERSATIONAL_SYSTEM_PROMPT.md) |
 | Filler Audio | 📋 Planned | [FILLER_AUDIO_ACKNOWLEDGMENT.md](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md) |
 | Barge-In | 📋 Planned | [BARGE_IN_SUPPORT.md](guides/features/BARGE_IN_SUPPORT.md) |
 | Adaptive Length | 📋 Planned | [ADAPTIVE_RESPONSE_LENGTH.md](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |

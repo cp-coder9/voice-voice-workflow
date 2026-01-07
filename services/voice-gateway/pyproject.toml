@@ -1,6 +1,6 @@
 [project]
 name = "voice-gateway"
-version = "1.3.0"
+version = "1.4.0"
 description = "Voice-to-Voice AI Gateway with gRPC streaming"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,4 +14,5 @@ dependencies = [
     "protobuf>=6.33.2",
     "python-dotenv>=1.2.1",
     "prometheus-client>=0.21.0",
+    "redis>=5.0.0",  # ADR-003: Redis session store for conversation memory
 ]

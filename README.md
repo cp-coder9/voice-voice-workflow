@@ -3,7 +3,7 @@
 A scalable, low-latency Voice-to-Voice AI pipeline using NVIDIA NIMs on Kubernetes.
 
 [![Status](https://img.shields.io/badge/status-production-brightgreen)]()
-[![Version](https://img.shields.io/badge/version-1.3.0-blue)]()
+[![Version](https://img.shields.io/badge/version-1.4.0-blue)]()
 [![K8s](https://img.shields.io/badge/kubernetes-ready-blue)]()
 
 ## Overview
@@ -18,11 +18,18 @@ Real-time voice conversation system where users speak naturally and receive spok
                         ▲                       │                     ▲
                         └───────────────────────┴─────────────────────┘
                                     Voice Gateway (Orchestrator)
+                                              │
+                                              ▼
+                                    ┌─────────────────┐
+                                    │     Redis       │
+                                    │ (Session Store) │
+                                    └─────────────────┘
 ```
 
 ### Key Features
 
 - **Full NIM Stack**: Parakeet 1.1B ASR + Magpie TTS + Qwen 2.5 7B LLM
+- **Conversation Memory**: Multi-turn context with Redis session store (v1.4.0)
 - **Multilingual**: 25 languages supported (ASR + TTS)
 - **Real-time Streaming**: gRPC bidirectional streaming for minimal latency
 - **Independent Scaling**: ASR, TTS, LLM scale independently
@@ -54,16 +61,19 @@ Real-time voice conversation system where users speak naturally and receive spok
 # 1. Deploy storage and namespace
 kubectl apply -f k8s/infra/00-namespace-pvc.yaml
 
-# 2. Deploy NIMs (ASR, TTS, LLM)
+# 2. Deploy Redis (session store)
+kubectl apply -f k8s/infra/redis.yaml
+
+# 3. Deploy NIMs (ASR, TTS, LLM)
 ./scripts/deploy_asr_nim.sh
 ./scripts/deploy_tts_nim.sh
 kubectl apply -f k8s/infra/nim-llm.yaml
 
-# 3. Deploy gateway
+# 4. Deploy gateway
 ./scripts/build_gateway.sh
 ./scripts/deploy_gateway.sh
 
-# 4. Verify all pods running
+# 5. Verify all pods running
 kubectl get pods -n voice-workflow
 ```
 
@@ -88,6 +98,7 @@ cd voice-client && uv run test_mic_client.py
 | TTS NIM | `tts-nim:50051` | 1x A100 |
 | LLM NIM | `qwen-2-5-7b-instruct:8000` | 1x A100 |
 | Gateway | `voice-gateway-gateway:50051` | None |
+| Redis | `redis:6379` | None |
 
 ### GPU Allocation
 
@@ -136,7 +147,8 @@ voice-voice-workflow/
 │   │   ├── 00-namespace-pvc.yaml  # Storage setup
 │   │   ├── asr-nim.yaml           # ASR NIMService
 │   │   ├── tts-nim.yaml           # TTS NIMService
-│   │   └── nim-llm.yaml           # LLM NIMService
+│   │   ├── nim-llm.yaml           # LLM NIMService
+│   │   └── redis.yaml             # Redis session store
 │   ├── observability/        # ServiceMonitors, PrometheusRules
 │   └── autoscaling/          # HPA configurations
 ├── proto/                    # gRPC protocol definitions
@@ -152,7 +164,8 @@ voice-voice-workflow/
 
 | Version | Description |
 |---------|-------------|
-| **v1.3.0** | Natural conversation system prompt |
+| **v1.4.0** | Conversation memory with Redis session store |
+| v1.3.0 | Natural conversation system prompt |
 | v1.2.0 | Swap LLM to Qwen 2.5 7B Instruct |
 | v1.1.1 | Fix PV/PVC deployment, MIG support |
 | v1.0.0 | Full NIM stack (Parakeet 1.1B + Magpie TTS) |
@@ -162,31 +175,12 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed changes.
 
 ### Versioning Strategy
 
-**Unified versioning** - one version everywhere for simplicity.
+**Single source of truth**: `services/voice-gateway/pyproject.toml`
 
-#### Files to Update on Version Bump
-
-```
-1. helm/voice-workflow/Chart.yaml      → version + appVersion
-2. helm/voice-workflow/values.yaml     → gateway.image tag
-3. services/voice-gateway/pyproject.toml → version
-4. CHANGELOG.md                         → Add release entry
-5. README.md                            → Version badge (optional)
-```
-
-#### Release Checklist
-
-```bash
-# 1. Update all 4 version locations above (e.g., v1.4.0)
-
-# 2. Build and push image
-./scripts/build_gateway.sh
-docker tag docker.io/sagdesai/voice-gateway:latest docker.io/sagdesai/voice-gateway:v1.4.0
-docker push docker.io/sagdesai/voice-gateway:v1.4.0
-
-# 3. Deploy
-helm upgrade voice-gateway helm/voice-workflow -n voice-workflow
-```
+The version is read at runtime via `importlib.metadata`. See [docs/reference/VERSIONING.md](docs/reference/VERSIONING.md) for:
+- Complete version locations table
+- Release checklist
+- Build commands with version ARG
 
 ## Performance
 

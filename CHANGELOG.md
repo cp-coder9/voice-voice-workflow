@@ -23,6 +23,51 @@ When releasing a new version, update **all 4 locations**:
 
 ---
 
+## [1.4.0] - 2026-01-07
+
+**Conversation Memory** - Multi-turn context with Redis session store.
+
+### Added
+- **Conversation Memory** ([ADR-003](docs/decisions/ADR-003-conversation-memory.md))
+  - Redis-based centralized session store
+  - 5-turn sliding window history
+  - Per-turn read/write for crash resilience
+  - Fail-open error handling (never drop a call for DB error)
+  - Namespaced Redis keys (`voice:session:{id}`)
+- **Session Module** (`services/voice-gateway/src/session.py`)
+  - `ConversationState` dataclass
+  - `RedisSessionStore` with async Redis client
+  - `InMemorySessionStore` for testing
+- **Redis Deployment** (`k8s/infra/redis.yaml`)
+  - Alpine-based Redis 7
+  - 200MB max memory with LRU eviction
+  - Health probes and security context
+- **LLM History Support** (`generate_response_with_history()`)
+  - Accepts full conversation history
+  - Maintains system prompt + history + current message
+
+### Changed
+- **Gateway**: Now maintains conversation context across turns
+- **Deployment Scripts**: `deploy_standard.sh` and `deploy_mig.sh` now deploy Redis automatically
+- **Helm Values**: Added `config.session` configuration section
+- **ConfigMap**: Added `REDIS_URI`, `SESSION_TIMEOUT_SECONDS`, `SESSION_MAX_TURNS`
+
+### Architecture Decisions
+- Hybrid session ID (client preferred, server fallback)
+- Per-turn read/write timing for crash resilience
+- Fixed 5-turn window (no tokenizer overhead)
+- Fail-open on Redis failure
+
+### Example
+```
+User: "What's the capital of France?"
+AI: "The capital of France is Paris."
+User: "What about Germany?"
+AI: "The capital of Germany is Berlin."  ✅ Context preserved!
+```
+
+---
+
 ## [1.3.0] - 2026-01-06
 
 **Natural Conversation System Prompt** - Redesigned system prompt for more natural voice conversations.
@@ -208,7 +253,8 @@ Initial tagged release. Production baseline with full E2E voice-to-voice pipelin
 
 ---
 
-[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.1.0...v1.1.1

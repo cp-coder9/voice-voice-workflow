@@ -49,6 +49,7 @@ ASR_MANIFEST="$PROJECT_ROOT/k8s/infra/asr-nim-mig.yaml"
 TTS_MANIFEST="$PROJECT_ROOT/k8s/infra/tts-nim-mig.yaml"
 LLM_MANIFEST="$PROJECT_ROOT/k8s/infra/nim-llm.yaml"  # LLM always uses full GPU (no MIG)
 INFRA_MANIFEST="$PROJECT_ROOT/k8s/infra/00-namespace-pvc.yaml"
+REDIS_MANIFEST="$PROJECT_ROOT/k8s/infra/redis.yaml"
 
 # Parse arguments
 DEPLOY_ASR=true
@@ -138,6 +139,10 @@ show_status() {
     echo ""
     log_info "NIMServices:"
     kubectl get nimservice -n ${NAMESPACE} 2>/dev/null || echo "No NIMServices found"
+    
+    echo ""
+    log_info "Redis (Session Storage - ADR-003):"
+    kubectl get deployment redis -n ${NAMESPACE} 2>/dev/null || echo "Redis not deployed"
     
     echo ""
     log_info "Pods:"
@@ -256,6 +261,16 @@ kubectl create secret docker-registry nvcrimagepullsecret \
     -n $NAMESPACE \
     --dry-run=client -o yaml | kubectl apply -f -
 log_success "Secrets created"
+
+# ADR-003: Deploy Redis for conversation memory
+log_step "Deploying Redis for session storage (ADR-003)..."
+kubectl apply -f "$REDIS_MANIFEST"
+log_success "Redis deployed"
+
+# Wait for Redis to be ready
+log_info "Waiting for Redis to be ready..."
+kubectl wait --for=condition=available --timeout=60s deployment/redis -n $NAMESPACE 2>/dev/null || \
+    log_warn "Redis may still be starting up"
 
 echo ""
 

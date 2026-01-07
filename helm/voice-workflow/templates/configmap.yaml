@@ -25,4 +25,9 @@ data:
   # TTS Configuration
   TTS_VOICE: {{ .Values.config.tts.voice | quote }}
   TTS_SAMPLE_RATE: {{ .Values.config.tts.sampleRate | quote }}
+  
+  # Session Configuration (ADR-003: Conversation Memory)
+  REDIS_URI: {{ .Values.config.session.redisUri | quote }}
+  SESSION_TIMEOUT_SECONDS: {{ .Values.config.session.timeoutSeconds | quote }}
+  SESSION_MAX_TURNS: {{ .Values.config.session.maxTurns | quote }}
 

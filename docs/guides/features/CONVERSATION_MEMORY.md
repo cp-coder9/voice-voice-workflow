@@ -1,9 +1,11 @@
 # Feature: Conversation Memory
 
-**Status**: Planned  
+**Status**: ✅ Done (v1.4.0)  
 **Priority**: 🔴 Critical  
-**Effort**: 1 day  
-**Impact**: Transformative
+**Effort**: 1.5 days  
+**Impact**: Transformative  
+**ADR**: [ADR-003-conversation-memory](../../decisions/ADR-003-conversation-memory.md)  
+**Released**: 2026-01-07
 
 ## Problem
 
@@ -20,86 +22,168 @@ This breaks natural conversation flow where users expect to reference previous t
 
 ## Solution
 
-Implement sliding window conversation history per session, stored in the gateway and passed to LLM with each request.
+Implement **Redis-based centralized session store** with sliding window conversation history. This allows:
+- Multi-pod scaling (HPA)
+- Session persistence across pod restarts
+- Graceful degradation if Redis unavailable
+
+See [ADR-003](../../decisions/ADR-003-conversation-memory.md) for full architectural decision rationale.
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────┐
-│              VoiceGatewayServicer               │
-│                                                 │
-│  sessions: Dict[session_id, ConversationState]  │
-│                                                 │
-│  ConversationState:                             │
-│    - history: List[{role, content}]             │
-│    - max_turns: int (default 5)                 │
-│    - created_at: datetime                       │
-│    - last_activity: datetime                    │
-└─────────────────────────────────────────────────┘
+┌─────────────┐                     ┌─────────────────────────────────────────┐
+│   Client    │                     │           Voice Gateway Pod              │
+│             │     gRPC Stream     │                                         │
+│  session_id ├────────────────────►│  StreamAudio()                          │
+│  (optional) │                     │    │                                    │
+└─────────────┘                     │    ▼                                    │
+                                    │  ASR ──► SessionStore ──► LLM ──► TTS   │
+                                    │              │    ▲                     │
+                                    │              │    │                     │
+                                    └──────────────┼────┼─────────────────────┘
+                                                   │    │
+                                                   ▼    │
+                                    ┌──────────────────────────────────────────┐
+                                    │              Redis                        │
+                                    │  ┌────────────────────────────────────┐  │
+                                    │  │ voice:session:{id} = {             │  │
+                                    │  │   "session_id": "...",             │  │
+                                    │  │   "history": [...],                │  │
+                                    │  │   "created_at": "...",             │  │
+                                    │  │   "last_activity": "..."           │  │
+                                    │  │ }                                  │  │
+                                    │  │ TTL: 300 seconds                   │  │
+                                    │  └────────────────────────────────────┘  │
+                                    └──────────────────────────────────────────┘
 ```
+
+## Design Decisions Summary
+
+| Decision | Choice | Rationale |
+|----------|--------|-----------|
+| Session ID | Hybrid (client preferred) | Mobile reconnect after network handover |
+| R/W Timing | Per-turn | Crash resilience, barge-in ready |
+| Interface | SessionStore class | Testable, swappable backends |
+| Error Handling | Fail-open | Never drop a call for DB error |
+| Trimming | Fixed 5-turn window | Zero latency cost, no tokenizer |
+| Key Schema | `voice:session:{id}` | Namespace hygiene |
+
+Full details in [ADR-003](../../decisions/ADR-003-conversation-memory.md).
 
 ## Implementation
 
-### 1. Add ConversationState class
+### 1. ConversationState Dataclass
 
-**File**: `services/voice-gateway/src/main.py`
+**File**: `services/voice-gateway/src/session.py`
 
 ```python
-from dataclasses import dataclass, field
-from typing import List, Dict
-from datetime import datetime
-
 @dataclass
 class ConversationState:
+    session_id: str
     history: List[Dict[str, str]] = field(default_factory=list)
     max_turns: int = 5
-    created_at: datetime = field(default_factory=datetime.now)
-    last_activity: datetime = field(default_factory=datetime.now)
+    created_at: datetime = field(default_factory=datetime.utcnow)
+    last_activity: datetime = field(default_factory=datetime.utcnow)
     
     def add_turn(self, user_message: str, assistant_response: str):
+        """Add a conversation turn and trim to max_turns."""
         self.history.append({"role": "user", "content": user_message})
         self.history.append({"role": "assistant", "content": assistant_response})
-        self.last_activity = datetime.now()
+        self.last_activity = datetime.utcnow()
         
-        # Trim to max_turns (each turn = 2 messages)
+        # Fixed window trimming (Decision 5)
         max_messages = self.max_turns * 2
         if len(self.history) > max_messages:
             self.history = self.history[-max_messages:]
     
     def get_messages_for_llm(self, current_message: str) -> List[Dict]:
+        """Get message list ready for LLM including current user message."""
         return self.history + [{"role": "user", "content": current_message}]
 ```
 
-### 2. Session management in servicer
+### 2. RedisSessionStore Class
+
+**File**: `services/voice-gateway/src/session.py`
+
+```python
+class RedisSessionStore:
+    """Redis-backed session store with fail-open error handling."""
+    
+    KEY_PREFIX = "voice:session"
+    
+    def __init__(self, redis_uri: str, ttl_seconds: int = 300, max_turns: int = 5):
+        self.redis = redis.asyncio.from_url(redis_uri)
+        self.ttl = ttl_seconds
+        self.max_turns = max_turns
+    
+    def _key(self, session_id: str) -> str:
+        return f"{self.KEY_PREFIX}:{session_id}"
+    
+    async def get(self, session_id: str) -> ConversationState:
+        """Get session state. Returns empty state on Redis failure (fail-open)."""
+        try:
+            data = await self.redis.get(self._key(session_id))
+            if data:
+                return ConversationState.from_json(data)
+            return ConversationState(session_id=session_id, max_turns=self.max_turns)
+        except Exception as e:
+            logger.warning(f"Redis GET failed for {session_id}: {e}. Continuing stateless.")
+            return ConversationState(session_id=session_id, max_turns=self.max_turns)
+    
+    async def save(self, session_id: str, state: ConversationState) -> None:
+        """Save session state. Logs warning on failure but doesn't raise."""
+        try:
+            await self.redis.setex(
+                self._key(session_id),
+                self.ttl,
+                state.to_json()
+            )
+        except Exception as e:
+            logger.warning(f"Redis SET failed for {session_id}: {e}. State not persisted.")
+```
+
+### 3. Integration in StreamAudio
+
+**File**: `services/voice-gateway/src/main.py`
 
 ```python
 class VoiceGatewayServicer:
     def __init__(self):
         # ... existing init ...
-        self.sessions: Dict[str, ConversationState] = {}
-        self.session_timeout = int(os.getenv("SESSION_TIMEOUT_SECONDS", "300"))
-    
-    def get_or_create_session(self, session_id: str) -> ConversationState:
-        if session_id not in self.sessions:
-            self.sessions[session_id] = ConversationState()
-        return self.sessions[session_id]
+        
+        # Session store (Decision 2: Redis)
+        redis_uri = os.getenv("REDIS_URI", "redis://localhost:6379")
+        session_ttl = int(os.getenv("SESSION_TIMEOUT_SECONDS", "300"))
+        session_max_turns = int(os.getenv("SESSION_MAX_TURNS", "5"))
+        self.session_store = RedisSessionStore(redis_uri, session_ttl, session_max_turns)
+
+    async def StreamAudio(self, request_iterator, context):
+        # ... existing code until config handling ...
+        
+        # Decision 1: Hybrid session ID (client preferred, server fallback)
+        session_id = first_msg.config.session_id if first_msg.config.session_id else str(uuid.uuid4())
+        
+        # ... in the LLM processing section ...
+        
+        # Decision 2: Per-turn read
+        state = await self.session_store.get(session_id)
+        messages = state.get_messages_for_llm(transcript)
+        
+        # Generate with history
+        llm_stream = self.llm_client.generate_response_with_history(messages)
+        
+        full_response = ""
+        async for text_chunk in llm_stream:
+            full_response += text_chunk
+            # ... existing TTS streaming ...
+        
+        # Decision 2: Per-turn write
+        state.add_turn(transcript, full_response)
+        await self.session_store.save(session_id, state)
 ```
 
-### 3. Modify LLM client call
-
-```python
-# In StreamAudio method, after ASR final:
-session = self.get_or_create_session(session_id)
-messages = session.get_messages_for_llm(transcript)
-
-# Pass history to LLM
-llm_stream = self.llm_client.generate_response_with_history(messages)
-
-# After full response collected:
-session.add_turn(transcript, full_response)
-```
-
-### 4. Update LLMClient
+### 4. LLM Client Update
 
 **File**: `services/voice-gateway/src/clients/llm.py`
 
@@ -112,67 +196,81 @@ async def generate_response_with_history(
     """Generate response with conversation history."""
     full_messages = []
     
-    if system_prompt or self.default_system_prompt:
-        full_messages.append({
-            "role": "system", 
-            "content": system_prompt or self.default_system_prompt
-        })
+    # System prompt first
+    effective_prompt = system_prompt or self.default_system_prompt
+    if effective_prompt:
+        full_messages.append({"role": "system", "content": effective_prompt})
     
+    # Then conversation history + current message
     full_messages.extend(messages)
     
-    # ... rest of generation logic unchanged ...
+    # ... existing streaming logic with full_messages ...
 ```
 
 ## Configuration
 
-Add to ConfigMap:
+### Helm Values
 
 ```yaml
-data:
-  CONVERSATION_MAX_TURNS: "5"      # Sliding window size
-  SESSION_TIMEOUT_SECONDS: "300"   # 5 minutes
+# values.yaml
+config:
+  session:
+    enabled: true
+    redisUri: "redis://redis:6379"
+    maxTurns: "5"
+    timeoutSeconds: "300"
 ```
 
-## Token Budget Considerations
+### Environment Variables
 
-| Turns | Est. Tokens | Notes |
-|-------|-------------|-------|
-| 3 | ~500 | Minimal context |
-| 5 | ~800 | Good balance |
-| 10 | ~1500 | Risk of context overflow |
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `REDIS_URI` | `redis://localhost:6379` | Redis connection string |
+| `SESSION_TIMEOUT_SECONDS` | `300` | Session TTL (5 minutes) |
+| `SESSION_MAX_TURNS` | `5` | Sliding window size |
 
-With Llama 3.1 8B (8K context), 5 turns is safe default.
+## Token Budget
 
-## Session Cleanup
+| Turns | Est. Tokens | % of 8K Context | Status |
+|-------|-------------|-----------------|--------|
+| 3 | ~500 | 6% | Minimal |
+| **5** | **~800** | **10%** | **Default** |
+| 10 | ~1500 | 19% | Extended |
+| 20 | ~3000 | 37% | Risk |
 
-Add periodic cleanup for expired sessions:
-
-```python
-async def cleanup_expired_sessions(self):
-    now = datetime.now()
-    expired = [
-        sid for sid, state in self.sessions.items()
-        if (now - state.last_activity).seconds > self.session_timeout
-    ]
-    for sid in expired:
-        del self.sessions[sid]
-```
+With Qwen 2.5 7B (8K context), 5 turns is safe default.
 
 ## Files to Modify
 
-- `services/voice-gateway/src/main.py` - Add ConversationState, session management
-- `services/voice-gateway/src/clients/llm.py` - Add `generate_response_with_history`
-- `helm/voice-workflow/templates/configmap.yaml` - Add new config vars
+| File | Change |
+|------|--------|
+| `services/voice-gateway/src/session.py` | **NEW** - ConversationState, RedisSessionStore |
+| `services/voice-gateway/src/main.py` | Add session store integration |
+| `services/voice-gateway/src/clients/llm.py` | Add `generate_response_with_history()` |
+| `services/voice-gateway/pyproject.toml` | Add `redis>=5.0.0` dependency |
+| `helm/voice-workflow/values.yaml` | Add session configuration |
+| `helm/voice-workflow/templates/configmap.yaml` | Add session env vars |
+| `k8s/infra/redis.yaml` | **NEW** - Redis deployment |
 
 ## Testing
 
-1. Start conversation, ask follow-up referencing previous turn
-2. Verify context maintained across 5+ turns
-3. Test session timeout/cleanup
-4. Load test with many concurrent sessions (memory usage)
+1. **Basic context**: Ask follow-up referencing previous turn
+2. **Window trim**: Verify 6th turn drops 1st turn
+3. **Reconnect**: Same session_id restores context
+4. **Fail-open**: Kill Redis, verify stateless fallback
+5. **Load test**: Many concurrent sessions (Redis memory)
+
+## Latency Impact
+
+| Operation | Latency |
+|-----------|---------|
+| Redis GET | 0.5-1ms |
+| Redis SET | 0.5-1ms |
+| JSON ser/de | 0.1ms |
+| **Total** | **1-3ms** (0.2% of E2E) |
 
 ## Related
 
+- [ADR-003: Conversation Memory](../../decisions/ADR-003-conversation-memory.md) - Architecture decision
 - [Conversational System Prompt](CONVERSATIONAL_SYSTEM_PROMPT.md) - Works together
 - [Adaptive Response Length](ADAPTIVE_RESPONSE_LENGTH.md) - Token budget sharing
-

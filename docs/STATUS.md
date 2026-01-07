@@ -1,7 +1,7 @@
 # Project Status
 
-> **Last Updated**: 2026-01-06  
-> **Current Version**: 1.3.0
+> **Last Updated**: 2026-01-07  
+> **Current Version**: 1.4.0
 
 Quick reference for what's deployed, what's working, and known limitations.
 
@@ -17,6 +17,12 @@ Quick reference for what's deployed, what's working, and known limitations.
                         ▲                       │                     ▲
                         └───────────────────────┴─────────────────────┘
                                     Voice Gateway (Orchestrator)
+                                              │
+                                              ▼
+                                    ┌─────────────────┐
+                                    │     Redis       │
+                                    │ (Session Store) │
+                                    └─────────────────┘
 ```
 
 ---
@@ -28,7 +34,8 @@ Quick reference for what's deployed, what's working, and known limitations.
 | **ASR NIM** | ✅ Working | Parakeet 1.1B RNNT, 25 languages |
 | **LLM NIM** | ✅ Working | Qwen 2.5 7B Instruct |
 | **TTS NIM** | ✅ Working | Magpie TTS Multilingual |
-| **Gateway** | ✅ Working | Python async gRPC |
+| **Gateway** | ✅ Working | Python async gRPC with conversation memory |
+| **Redis** | ✅ Working | Session store for conversation context (v1.4.0) |
 | **K8s Deployment** | ✅ Working | Helm chart, NIM Operator |
 | **Mac Client** | ✅ Working | PyAudio test clients (v1, v2, minimal) |
 
@@ -44,6 +51,7 @@ Quick reference for what's deployed, what's working, and known limitations.
 | TTS NIM | `tts-nim:50051` | GPU 2 (A100) |
 | LLM NIM | `qwen-2-5-7b-instruct:8000` | GPU 0 (A100) |
 | Gateway | `voice-gateway-gateway:50051` | None |
+| Redis | `redis:6379` | None |
 
 ### GPU Allocation
 
@@ -73,6 +81,7 @@ GPU 2: TTS NIM (Magpie)         - ~13GB VRAM
 | Pod Disruption Budget | ✅ | Blocks voluntary disruptions |
 | Secrets | ✅ | Helm template + existing secret ref |
 | Security Context | ✅ | Non-root (UID 1000), read-only FS, drop caps |
+| Conversation Memory | ✅ | Redis session store, 5-turn window (v1.4.0) |
 
 ---
 
@@ -121,21 +130,17 @@ Tested 2026-01-04 with load testing framework.
 
 **Future Fix**: [Barge-In Support](guides/features/BARGE_IN_SUPPORT.md) planned.
 
-### Issue 3: Stateless Conversations
-
-**Problem**: Each turn has no memory of previous turns.
-
-**Workaround**: Repeat context in each query.
-
-**Future Fix**: [Conversation Memory](guides/features/CONVERSATION_MEMORY.md) planned.
-
-### Issue 4: Half-Duplex Architecture
+### Issue 3: Half-Duplex Architecture
 
 **Problem**: System can't listen while speaking.
 
 **Impact**: Less natural conversation flow.
 
 **Future Fix**: Full-duplex with state machine (long-term).
+
+### ~~Issue: Stateless Conversations~~ ✅ FIXED in v1.4.0
+
+**Fixed**: Conversation memory implemented with Redis session store. See [ADR-003](decisions/ADR-003-conversation-memory.md).
 
 ---
 
@@ -195,6 +200,9 @@ Key environment variables (via ConfigMap):
 | `ASR_URI` | `asr-nim:50051` | ASR endpoint |
 | `TTS_URI` | `tts-nim:50051` | TTS endpoint |
 | `LLM_SERVICE_URL` | `http://...:8000/v1` | LLM endpoint |
+| `REDIS_URI` | `redis://redis:6379` | Session store endpoint |
+| `SESSION_TIMEOUT_SECONDS` | 300 | Session TTL (5 min) |
+| `SESSION_MAX_TURNS` | 5 | Conversation history window |
 
 ---
 

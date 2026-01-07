@@ -25,10 +25,13 @@ RUN uv sync --frozen --no-install-project
 # =============================================================================
 FROM python:3.10-slim
 
+# Build argument for version (read from pyproject.toml during build)
+ARG APP_VERSION=dev
+
 # Labels for container metadata
 LABEL maintainer="sagdesai"
 LABEL description="Voice-to-Voice Gateway Service"
-LABEL version="1.0.0"
+LABEL version="${APP_VERSION}"
 
 WORKDIR /app
 
@@ -48,6 +51,8 @@ ENV PATH="/app/.venv/bin:$PATH" \
     # Python optimizations
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    # Application version (fallback if importlib.metadata fails)
+    APP_VERSION=${APP_VERSION} \
     # Application defaults (can be overridden)
     GRPC_PORT=50051 \
     METRICS_PORT=8080 \

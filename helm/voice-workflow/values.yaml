@@ -115,6 +115,33 @@ config:
     sampleRate: "16000"       # Output audio sample rate in Hz
                               # Should match client playback capabilities
 
+  # ---------------------------------------------------------------------------
+  # Session Configuration (ADR-003: Conversation Memory)
+  # ---------------------------------------------------------------------------
+  # Controls conversation memory with Redis session store.
+  # See: docs/decisions/ADR-003-conversation-memory.md
+  #
+  # Key Design Decisions:
+  #   - Decision 1: Hybrid session ID (client preferred, server fallback)
+  #   - Decision 2: Per-turn read/write for crash resilience
+  #   - Decision 4: Fail-open error handling (never drop call for DB error)
+  #   - Decision 5: Fixed sliding window (maxTurns)
+  #   - Decision 6: Namespaced Redis keys (voice:session:{id})
+  # ---------------------------------------------------------------------------
+  session:
+    redisUri: "redis://redis:6379"  # Redis connection URI
+                                     # Format: redis://[user:pass@]host:port[/db]
+                                     # Must match deployed Redis service
+    
+    timeoutSeconds: "300"            # Session TTL in seconds (5 minutes)
+                                     # Sessions auto-expire after this idle time
+                                     # Balances memory usage vs context retention
+    
+    maxTurns: "5"                    # Maximum conversation turns to keep
+                                     # Each turn = 1 user + 1 assistant message
+                                     # 5 turns ≈ 800 tokens, safe for 8K context
+                                     # Token budget: ~10% of Qwen 2.5 7B context
+
 # =============================================================================
 # GATEWAY SERVICE CONFIGURATION
 # =============================================================================
@@ -124,11 +151,11 @@ gateway:
   # ---------------------------------------------------------------------------
   # Container Image
   # ---------------------------------------------------------------------------
-  # All versions are UNIFIED - one version for entire repo (v1.3.0)
+  # All versions are UNIFIED - one version for entire repo (v1.4.0)
   # When releasing: bump this tag + Chart.yaml + pyproject.toml together
   # Override at deploy: helm upgrade ... --set gateway.image=...:v1.4.0
   # ---------------------------------------------------------------------------
-  image: docker.io/sagdesai/voice-gateway:v1.3.0
+  image: docker.io/sagdesai/voice-gateway:v1.4.0
   imagePullPolicy: Always     # Always = pull latest (dev), IfNotPresent (prod)
   
   # ---------------------------------------------------------------------------

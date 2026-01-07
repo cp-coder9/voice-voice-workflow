@@ -129,6 +129,13 @@ export REGISTRY=docker.io/yourname
 ./scripts/build_gateway.sh
 ```
 
+### Version Management
+
+See [VERSIONING.md](../reference/VERSIONING.md) for:
+- Single source of truth (`pyproject.toml`)
+- Release checklist
+- Build with version ARG
+
 ## Debugging
 
 ### Enable Debug Logs

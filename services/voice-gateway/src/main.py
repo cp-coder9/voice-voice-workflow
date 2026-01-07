@@ -1,11 +1,33 @@
+"""
+Voice Gateway Service - Main Entry Point
+
+ADR-003: Conversation Memory with Redis Session Store
+See: docs/decisions/ADR-003-conversation-memory.md
+"""
+
 import asyncio
 import logging
 import grpc
 import os
 import signal
+import uuid
 import riva.client
 from concurrent import futures
+from importlib.metadata import version as get_version, PackageNotFoundError
 from typing import AsyncGenerator
+
+
+def get_app_version() -> str:
+    """
+    Get application version from pyproject.toml (single source of truth).
+    
+    Falls back to environment variable or default if package not installed.
+    """
+    try:
+        return get_version("voice-gateway")
+    except PackageNotFoundError:
+        # Fallback for development or when running outside package
+        return os.getenv("APP_VERSION", "dev")
 
 # Generated proto imports
 import voice_workflow_pb2
@@ -15,6 +37,7 @@ from clients.asr import ASRClient
 from clients.llm import LLMClient
 from clients.tts import TTSClient
 from metrics import METRICS, metrics_server, Timer
+from session import create_session_store
 
 # Configure logging
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
@@ -51,9 +74,22 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
         # Initialize LLM Client
         self.llm_client = LLMClient(base_url=self.nim_url)
         
+        # ADR-003: Initialize Session Store for conversation memory
+        # Decision 3: Abstracted SessionStore class for testability
+        redis_uri = os.getenv("REDIS_URI", "redis://localhost:6379")
+        session_ttl = int(os.getenv("SESSION_TIMEOUT_SECONDS", "300"))
+        session_max_turns = int(os.getenv("SESSION_MAX_TURNS", "5"))
+        self.session_store = create_session_store(
+            redis_uri=redis_uri,
+            ttl_seconds=session_ttl,
+            max_turns=session_max_turns
+        )
+        logger.info(f"Session store initialized: ttl={session_ttl}s, max_turns={session_max_turns}")
+        
         # Set service info for metrics
+        # Version read from pyproject.toml (single source of truth)
         METRICS.set_info(
-            version="1.0.0",  # Updated for NIM migration
+            version=get_app_version(),
             model=self.llm_client.model,
             asr_lang=os.getenv("ASR_LANGUAGE", "en-US")
         )
@@ -61,6 +97,10 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
     async def StreamAudio(self, request_iterator, context):
         """
         Bidirectional streaming RPC.
+        
+        ADR-003: Conversation Memory Integration
+        - Decision 1: Hybrid session ID (client preferred, server fallback)
+        - Decision 2: Per-turn read/write for crash resilience
         
         Metrics collected:
         - active_streams: Number of concurrent streams (gauge)
@@ -70,6 +110,9 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
         # Track active streams
         METRICS.active_streams.inc()
         request_status = "success"
+        
+        # ADR-003 Decision 1: Session ID will be set from config or generated
+        session_id = None
         
         # Queue to decouple input request stream from processing logic
         # We can also just use an async generator adapter.
@@ -97,8 +140,14 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
             if not first_msg or not first_msg.HasField('config'):
                 logger.warning("First message was not config.")
                 # We can proceed or error out. Proceeding for robustness.
+                # ADR-003 Decision 1: Generate session ID if not provided
+                session_id = str(uuid.uuid4())
             else:
-                logger.info(f"Session started: {first_msg.config}")
+                # ADR-003 Decision 1: Hybrid session ID
+                # Use client-provided session_id if available, otherwise generate
+                session_id = first_msg.config.session_id if first_msg.config.session_id else str(uuid.uuid4())
+                logger.info(f"Session started: {session_id}, config={first_msg.config}")
+                
                 # Initialize ASR Client with session language
                 language = first_msg.config.language_code if first_msg.config.language_code else "en-US"
                 sample_rate = first_msg.config.sample_rate if first_msg.config.sample_rate else 16000
@@ -156,16 +205,25 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                     e2e_timer.start()
                     e2e_recorded = False
 
-                    # Send to LLM
-                    llm_stream = self.llm_client.generate_response(transcript)
+                    # ADR-003 Decision 2: Per-turn READ before LLM call
+                    # This ensures crash resilience - previous turns are already in Redis
+                    session_state = await self.session_store.get(session_id)
+                    messages = session_state.get_messages_for_llm(transcript)
+                    logger.debug(f"Session {session_id}: {len(session_state.history)//2} previous turns")
+
+                    # Send to LLM with conversation history
+                    llm_stream = self.llm_client.generate_response_with_history(messages)
                     
-                    # Buffer for TTS
+                    # Buffer for TTS and full response collection
                     sentence_buffer = ""
+                    full_response = ""  # ADR-003: Collect full response for session storage
                     
                     async for text_chunk in llm_stream:
                         yield voice_workflow_pb2.ServerMessage(llm_response_chunk=text_chunk)
                         
                         sentence_buffer += text_chunk
+                        full_response += text_chunk  # ADR-003: Accumulate response
+                        
                         # Simple sentence splitting
                         if any(p in text_chunk for p in ['.', '?', '!', '।', '\n']):
                             # Speak what we have
@@ -199,6 +257,12 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                                 logger.info(f"E2E latency: {e2e_timer.duration:.3f}s")
                                 e2e_recorded = True
                             yield voice_workflow_pb2.ServerMessage(audio_chunk=audio_chunk)
+
+                    # ADR-003 Decision 2: Per-turn WRITE after LLM response complete
+                    # This ensures the turn is persisted before moving to next
+                    session_state.add_turn(transcript, full_response.strip())
+                    await self.session_store.save(session_id, session_state)
+                    logger.debug(f"Session {session_id}: saved turn, now {len(session_state.history)//2} turns")
 
                     yield voice_workflow_pb2.ServerMessage(
                         event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.LISTENING)

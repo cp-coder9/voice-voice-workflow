@@ -15,6 +15,7 @@ An ADR captures the context, decision, and consequences of an architecturally si
 |-----|-------|--------|------|
 | [ADR-001](ADR-001-nim-migration.md) | Migration from Riva SDK to NVIDIA NIMs | Accepted | 2026-01-04 |
 | [ADR-002](ADR-002-gpu-partitioning.md) | GPU Partitioning Strategy for ASR/TTS NIMs | Proposed | 2026-01-04 |
+| [ADR-003](ADR-003-conversation-memory.md) | Conversation Memory with Redis Session Store | ✅ Implemented (v1.4.0) | 2026-01-07 |
 
 ## ADR Template
 

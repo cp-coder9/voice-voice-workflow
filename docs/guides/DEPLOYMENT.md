@@ -10,6 +10,7 @@ Complete guide for deploying the Voice-to-Voice Workflow on Kubernetes using NVI
 - **NGC API Key**: Get from [NGC](https://ngc.nvidia.com/)
 - **uv**: Python package manager (for building gateway)
 - **Storage Directories**: Created on GPU node (one-time setup, see below)
+- **Redis**: Deployed for conversation memory (deployed automatically by scripts)
 
 ```bash
 # Install uv
@@ -191,7 +192,18 @@ kubectl create secret docker-registry nvcrimagepullsecret \
   -n voice-workflow
 ```
 
-### Step 3: Deploy NIMs
+### Step 3: Deploy Redis (ADR-003)
+
+Redis is required for conversation memory. See [ADR-003](../decisions/ADR-003-conversation-memory.md).
+
+```bash
+kubectl apply -f k8s/infra/redis.yaml
+
+# Wait for Redis to be ready
+kubectl wait --for=condition=available deployment/redis -n voice-workflow --timeout=60s
+```
+
+### Step 4: Deploy NIMs
 
 **Standard (full GPUs):**
 ```bash
@@ -216,12 +228,13 @@ kubectl apply -f k8s/infra/nim-llm.yaml
 
 ## Service Endpoints
 
-| Service | Endpoint | Port | Protocol |
-|---------|----------|------|----------|
-| ASR NIM | `asr-nim` | 50051 | gRPC |
-| TTS NIM | `tts-nim` | 50051 | gRPC |
-| LLM NIM | `meta-llama3-8b-instruct` | 8000 | HTTP |
-| Gateway | `voice-gateway-gateway` | 50051 | gRPC |
+| Service | Endpoint | Port | Protocol | Purpose |
+|---------|----------|------|----------|---------|
+| ASR NIM | `asr-nim` | 50051 | gRPC | Speech-to-text |
+| TTS NIM | `tts-nim` | 50051 | gRPC | Text-to-speech |
+| LLM NIM | `meta-llama3-8b-instruct` | 8000 | HTTP | Language model |
+| Gateway | `voice-gateway-gateway` | 50051 | gRPC | Voice orchestration |
+| Redis | `redis` | 6379 | TCP | Session storage (ADR-003) |
 
 ---
 
@@ -235,6 +248,7 @@ kubectl apply -f k8s/infra/nim-llm.yaml
 | TTS NIM | 2 | 8Gi | 1 (full) | ~14GB |
 | LLM NIM | - | - | 1 (full) | ~73GB |
 | Gateway | 50m | 128Mi | - | - |
+| Redis | 50m | 64Mi | - | - |
 
 ### MIG Deployment (2 GPUs + 1 MIG)
 
@@ -244,6 +258,7 @@ kubectl apply -f k8s/infra/nim-llm.yaml
 | TTS NIM | 2 | 8Gi | `mig-3g.40gb` | ~14GB |
 | LLM NIM | - | - | 1 (full) | ~73GB |
 | Gateway | 50m | 128Mi | - | - |
+| Redis | 50m | 64Mi | - | - |
 
 ---
 

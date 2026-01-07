@@ -1,0 +1,113 @@
+# Redis for Session Storage (ADR-003: Conversation Memory)
+# See: docs/decisions/ADR-003-conversation-memory.md
+#
+# This is a simple single-instance Redis deployment for session storage.
+# For production HA, consider:
+#   - Redis Sentinel for automatic failover
+#   - Redis Cluster for horizontal scaling
+#   - Managed Redis (AWS ElastiCache, GCP Memorystore)
+#
+# Deploy: kubectl apply -f k8s/infra/redis.yaml -n voice-workflow
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    app: redis
+    component: session-store
+spec:
+  type: ClusterIP
+  ports:
+    - port: 6379
+      targetPort: 6379
+      name: redis
+  selector:
+    app: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  labels:
+    app: redis
+    component: session-store
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+        component: session-store
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          # Resource limits for session store
+          # Redis is memory-bound; sessions are small (~2KB each)
+          # 100 concurrent sessions ≈ 200KB, but add headroom
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          # Health checks
+          livenessProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Redis configuration via command args
+          # - maxmemory: Limit memory usage
+          # - maxmemory-policy: Evict oldest keys when full (LRU)
+          # - appendonly: Disable AOF persistence (sessions are ephemeral)
+          args:
+            - redis-server
+            - --maxmemory
+            - "200mb"
+            - --maxmemory-policy
+            - "allkeys-lru"
+            - --appendonly
+            - "no"
+            - --save
+            - ""
+          # Security context
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 999
+            capabilities:
+              drop:
+                - ALL
+          # Writable volume for Redis (required with readOnlyRootFilesystem)
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+      volumes:
+        - name: redis-data
+          emptyDir: {}
+      # Pod security context
+      securityContext:
+        fsGroup: 999
+

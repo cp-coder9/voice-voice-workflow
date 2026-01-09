@@ -242,7 +242,7 @@
       "id": 20,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "avg(DCGM_FI_DEV_GPU_UTIL{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"meta-llama.*\"})", "legendFormat": "LLM GPU Util (avg)", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "avg(DCGM_FI_DEV_GPU_UTIL{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"${llm_pod_pattern}\"})", "legendFormat": "LLM GPU Util (avg)", "refId": "A" },
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "vector(50)", "legendFormat": "Threshold (50%)", "refId": "B" }
       ],
       "title": "LLM GPU Utilization (Scale Trigger: >50%)",
@@ -278,7 +278,7 @@
       "id": 3,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_GPU_UTIL{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"meta-llama.*\"}", "legendFormat": "LLM: {{pod}}", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_GPU_UTIL{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"${llm_pod_pattern}\"}", "legendFormat": "LLM: {{pod}}", "refId": "A" },
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_GPU_UTIL{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"asr-nim.*|tts-nim.*\"}", "legendFormat": "{{pod}}", "refId": "B" }
       ],
       "title": "GPU Utilization by Workload",
@@ -301,7 +301,7 @@
       "id": 4,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_FB_USED{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"meta-llama.*\"} / 1024", "legendFormat": "LLM: {{pod}}", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_FB_USED{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"${llm_pod_pattern}\"} / 1024", "legendFormat": "LLM: {{pod}}", "refId": "A" },
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "DCGM_FI_DEV_FB_USED{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"asr-nim.*|tts-nim.*\"} / 1024", "legendFormat": "{{pod}}", "refId": "B" }
       ],
       "title": "GPU Memory Usage (GB)",
@@ -316,7 +316,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 0, "y": 31 },
       "id": 5,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
-      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "avg(DCGM_FI_DEV_GPU_TEMP{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"meta-llama.*\"})", "legendFormat": "", "refId": "A" }],
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "avg(DCGM_FI_DEV_GPU_TEMP{job=\"gpu-metrics\", namespace=\"voice-workflow\", pod=~\"${llm_pod_pattern}\"})", "legendFormat": "", "refId": "A" }],
       "title": "LLM GPU Temp (avg)",
       "type": "stat"
     },
@@ -399,7 +399,7 @@
       "id": 31,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"voice-workflow\", pod=~\"meta-llama.*\", container!=\"\"}[5m])) by (pod) / sum(kube_pod_container_resource_requests{namespace=\"voice-workflow\", pod=~\"meta-llama.*\", resource=\"cpu\"}) by (pod)", "legendFormat": "{{pod}}", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"voice-workflow\", pod=~\"${llm_pod_pattern}\", container!=\"\"}[5m])) by (pod) / sum(kube_pod_container_resource_requests{namespace=\"voice-workflow\", pod=~\"${llm_pod_pattern}\", resource=\"cpu\"}) by (pod)", "legendFormat": "{{pod}}", "refId": "A" },
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"voice-workflow\", pod=~\"voice-gateway.*\", container!=\"\"}[5m])) by (pod) / sum(kube_pod_container_resource_requests{namespace=\"voice-workflow\", pod=~\"voice-gateway.*\", resource=\"cpu\"}) by (pod)", "legendFormat": "{{pod}}", "refId": "B" }
       ],
       "title": "Pod CPU Usage (% of Request)",
@@ -422,7 +422,7 @@
       "id": 32,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(container_memory_working_set_bytes{namespace=\"voice-workflow\", pod=~\"meta-llama.*\", container!=\"\"}) by (pod)", "legendFormat": "{{pod}}", "refId": "A" },
+        { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(container_memory_working_set_bytes{namespace=\"voice-workflow\", pod=~\"${llm_pod_pattern}\", container!=\"\"}) by (pod)", "legendFormat": "{{pod}}", "refId": "A" },
         { "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(container_memory_working_set_bytes{namespace=\"voice-workflow\", pod=~\"voice-gateway.*\", container!=\"\"}) by (pod)", "legendFormat": "{{pod}}", "refId": "B" }
       ],
       "title": "Pod Memory Usage",
@@ -620,6 +620,90 @@
     {
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 65 },
+      "id": 80,
+      "panels": [],
+      "title": "🎙️ Filler Audio (Latency Masking)",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "description": "Filler audio sent per minute. High rate = system is slow, low rate = fast responses",
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "thresholds" }, "mappings": [], "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 5 }, { "color": "red", "value": 15 }] }, "unit": "reqpm" },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 66 },
+      "id": 81,
+      "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(voice_gateway_filler_sent_total[1m])) * 60", "legendFormat": "", "refId": "A" }],
+      "title": "Filler Rate/min",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "description": "Total filler audio clips sent (all phrases)",
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "thresholds" }, "mappings": [], "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] }, "unit": "short" },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 66 },
+      "id": 82,
+      "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(voice_gateway_filler_sent_total)", "legendFormat": "", "refId": "A" }],
+      "title": "Filler Sent (Total)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "description": "Filler audio cache size in memory",
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "thresholds" }, "mappings": [], "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] }, "unit": "decbytes" },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 66 },
+      "id": 83,
+      "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "avg(voice_gateway_filler_cache_size_bytes)", "legendFormat": "", "refId": "A" }],
+      "title": "Cache Size (avg)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "description": "% of requests where filler was sent (>600ms latency)",
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "thresholds" }, "mappings": [], "max": 100, "min": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 30 }, { "color": "red", "value": 60 }] }, "unit": "percent" },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 66 },
+      "id": 84,
+      "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(rate(voice_gateway_filler_sent_total[5m])) / (sum(rate(voice_gateway_filler_sent_total[5m])) + sum(rate(voice_gateway_filler_skipped_total[5m]))) * 100", "legendFormat": "", "refId": "A" }],
+      "title": "Filler Rate %",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "description": "Filler audio usage by phrase over time",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "axisBorderShow": false, "axisCenteredZero": false, "axisColorMode": "text", "axisLabel": "", "axisPlacement": "auto", "barAlignment": 0, "drawStyle": "line", "fillOpacity": 20, "gradientMode": "none", "hideFrom": { "legend": false, "tooltip": false, "viz": false }, "insertNulls": false, "lineInterpolation": "smooth", "lineWidth": 2, "pointSize": 5, "scaleDistribution": { "type": "linear" }, "showPoints": "never", "spanNulls": false, "stacking": { "group": "A", "mode": "normal" }, "thresholdsStyle": { "mode": "off" } },
+          "mappings": [],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 66 },
+      "id": 85,
+      "options": { "legend": { "calcs": [], "displayMode": "list", "placement": "right", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [{ "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum by (phrase) (increase(voice_gateway_filler_sent_total[1m]))", "legendFormat": "{{phrase}}", "refId": "A" }],
+      "title": "Filler by Phrase",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 70 },
       "id": 60,
       "panels": [],
       "title": "🪙 Token Usage & Optimization (Source: NIM Metrics)",
@@ -861,6 +945,22 @@
         "regex": "",
         "skipUrlSync": false,
         "type": "datasource"
+      },
+      {
+        "current": { "selected": true, "text": "qwen.*|meta-llama.*|llama.*", "value": "qwen.*|meta-llama.*|llama.*" },
+        "description": "Regex pattern to match LLM pod names. Update when changing LLM models.",
+        "hide": 0,
+        "label": "LLM Pod Pattern",
+        "name": "llm_pod_pattern",
+        "options": [
+          { "selected": true, "text": "qwen.*|meta-llama.*|llama.*", "value": "qwen.*|meta-llama.*|llama.*" },
+          { "selected": false, "text": "qwen.*", "value": "qwen.*" },
+          { "selected": false, "text": "meta-llama.*|llama.*", "value": "meta-llama.*|llama.*" },
+          { "selected": false, "text": "mistral.*", "value": "mistral.*" }
+        ],
+        "query": "qwen.*|meta-llama.*|llama.*,qwen.*,meta-llama.*|llama.*,mistral.*",
+        "skipUrlSync": false,
+        "type": "custom"
       }
     ]
   },

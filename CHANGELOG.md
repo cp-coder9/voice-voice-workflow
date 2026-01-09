@@ -23,6 +23,77 @@ When releasing a new version, update **all 4 locations**:
 
 ---
 
+## [1.5.0] - 2026-01-09
+
+**Filler Audio** - Audio acknowledgment for slow responses using First-Chunk Timeout pattern.
+
+### Added
+- **Filler Audio** ([Feature Doc](docs/guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md))
+  - First-Chunk Timeout pattern (Producer-Consumer architecture)
+  - Voice Clone Cache: Pre-generates fillers at startup using same TTS voice
+  - Configurable timeout (default: 600ms)
+  - Three default phrases: "Hmm...", "Let me think...", "One moment..."
+  - Zero false positives: Only sends filler when response is actually slow
+
+- **New Metrics**
+  - `voice_gateway_filler_sent_total` - Fillers sent (by phrase)
+  - `voice_gateway_filler_skipped_total` - Fillers skipped (by reason)
+  - `voice_gateway_filler_cache_size_bytes` - Cache memory usage
+
+- **Grafana Dashboard: Filler Audio Section**
+  - Filler Rate/min, Filler Sent Total, Cache Size
+  - Filler Rate % (% of requests needing filler)
+  - Filler by Phrase time series
+
+- **Dashboard Variable: `llm_pod_pattern`**
+  - Configurable LLM pod name pattern (qwen, llama, mistral)
+  - Change models from dashboard dropdown without editing JSON
+
+- **TTS Sync Helper** (`synthesize_sync()`)
+  - Synchronous TTS synthesis for startup filler generation
+  - ~600ms startup overhead for 3 phrases
+
+### Changed
+- **Gateway Pipeline**: Refactored to Producer-Consumer pattern
+  - Audio generation runs in background task
+  - Main loop consumes from queue with timeout
+
+- **NIM ServiceMonitor**: Flexible LLM model selector
+  - Uses `matchExpressions` to exclude ASR/TTS, match any LLM
+  - No changes needed when switching LLM models
+
+### Documentation
+- Added "Changing LLM Models" section to OBSERVABILITY.md
+- Added GPU metrics troubleshooting guide
+- Updated LOAD_TEST_RESULTS.md with v1.5.0 filler audio benchmarks
+  - Enables timeout-based filler injection
+- **Helm Values**: Added `config.filler` section
+- **ConfigMap**: Added `FILLER_ENABLED`, `FILLER_PHRASES`, `FILLER_SILENCE_TIMEOUT_MS`
+
+### How It Works
+```
+ASR Final → Start Producer + Start 600ms Timer
+                │                    │
+                ▼                    ▼
+        LLM → TTS → Queue      Timer waiting...
+                │                    │
+                └──── RACE ──────────┘
+                        │
+        If audio wins → Send audio (no filler)
+        If timer wins → Send filler, then audio
+```
+
+### Configuration
+```yaml
+config:
+  filler:
+    enabled: true
+    phrases: "Hmm...,Let me think...,One moment..."
+    silenceTimeoutMs: "600"
+```
+
+---
+
 ## [1.4.0] - 2026-01-07
 
 **Conversation Memory** - Multi-turn context with Redis session store.
@@ -253,7 +324,8 @@ Initial tagged release. Production baseline with full E2E voice-to-voice pipelin
 
 ---
 
-[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.1.1...v1.2.0

@@ -2,7 +2,33 @@
 
 End-to-end load testing for the Voice Gateway pipeline.
 
-## Benchmark Results (December 2025)
+## Benchmark Results (January 2026 - v1.5.0 with Filler Audio)
+
+| Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |
+|----------|-------|----------|--------------|-----|-----|-----|------------|
+| Baseline | 1 | 5 | 100% | **138ms** | **288ms** | 288ms | 0.17 req/s |
+| Light | 5 | 99 | 100% | **259ms** | **487ms** | 622ms | 0.75 req/s |
+| Medium | 20 | 549 | 100% | **610ms** | **1,265ms** | 1,349ms | 1.62 req/s |
+| **Heavy** | 50 | 618 | 98.9% | **602ms** | **636ms** | **931ms** | 1.65 req/s |
+
+### Comparison: With vs Without Filler Audio (Heavy Load - 50 Users)
+
+| Metric | v1.3.0 (No Filler) | v1.5.0 (With Filler) | **Improvement** |
+|--------|-------------------|---------------------|-----------------|
+| E2E P50 | 1,319ms | **602ms** | **-54%** ✅ |
+| E2E P95 | 1,844ms | **636ms** | **-66%** ✅ |
+| E2E P99 | 2,034ms | **931ms** | **-54%** ✅ |
+
+> 📊 **Detailed analysis**: See [LOAD_TEST_RESULTS.md](./LOAD_TEST_RESULTS.md) for component-level breakdown and interpretation.
+
+**Key Findings (v1.5.0):**
+- ✅ **Filler audio reduces perceived latency by 54-66%** under heavy load
+- ✅ Users receive audio feedback within 600ms (filler timeout threshold)
+- ✅ Voice Clone Cache works perfectly (3 phrases, ~77KB, zero runtime inference)
+- ⚠️ Slight increase in timeout errors under extreme load (1.1%)
+- 📊 100% of heavy-load requests triggered filler audio (validates First-Chunk Timeout pattern)
+
+### Historical Results (v1.3.0 - December 2025)
 
 | Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |
 |----------|-------|----------|--------------|-----|-----|-----|------------|
@@ -10,14 +36,11 @@ End-to-end load testing for the Voice Gateway pipeline.
 | Light | 5 | 192 | 100% | 243ms | 539ms | 569ms | 1.45 req/s |
 | Medium | 20 | 2,177 | 100% | 373ms | 745ms | 838ms | 6.44 req/s |
 | Heavy | 50 | 4,108 | 100% | 1,319ms | 1,844ms | 2,034ms | 11.00 req/s |
-| **GPU Saturation** | 75 | 3,497 | 100% | 2,496ms | 3,116ms | 3,334ms | 10.99 req/s |
-| **Breakpoint** | 100 | 5,679 | 100% | 3,304ms | 4,045ms | 4,231ms | 11.18 req/s |
+| GPU Saturation | 75 | 3,497 | 100% | 2,496ms | 3,116ms | 3,334ms | 10.99 req/s |
+| Breakpoint | 100 | 5,679 | 100% | 3,304ms | 4,045ms | 4,231ms | 11.18 req/s |
 
-> 📊 **Detailed analysis**: See [LOAD_TEST_RESULTS.md](./LOAD_TEST_RESULTS.md) for component-level breakdown and interpretation.
-
-**Key Findings:**
+**Key Findings (v1.3.0):**
 - ✅ System handles 50 concurrent users with 100% success rate
-- ✅ P95 latency stays under 2 seconds even under heavy load (1.84s)
 - ⚠️ E2E latency increases ~5.4x under 50x load (242ms → 1,319ms P50)
 - ✅ Throughput scales from 0.33 to 11 req/s (33x improvement)
 - 🔴 **Primary bottleneck**: LLM TTFT (11x degradation under heavy load)

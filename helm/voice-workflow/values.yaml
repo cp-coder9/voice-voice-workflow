@@ -116,6 +116,35 @@ config:
                               # Should match client playback capabilities
 
   # ---------------------------------------------------------------------------
+  # Filler Audio Configuration (First-Chunk Timeout Pattern)
+  # ---------------------------------------------------------------------------
+  # Provides audio acknowledgment ("Hmm...", "Let me think...") when response
+  # is slow. Uses Producer-Consumer pattern with timeout-based triggering.
+  #
+  # How it works:
+  #   1. User finishes speaking → ASR final
+  #   2. Start LLM+TTS processing AND start timeout timer
+  #   3. If first audio arrives before timeout → send audio (no filler)
+  #   4. If timeout fires first → send filler, then send audio when ready
+  #
+  # This guarantees:
+  #   - Fast responses (< timeout) → no unnecessary filler
+  #   - Slow responses (> timeout) → user hears acknowledgment at exactly timeout
+  # ---------------------------------------------------------------------------
+  filler:
+    enabled: true                 # Master switch for filler audio
+    
+    # Phrases to pre-generate at startup using TTS (Voice Clone Cache)
+    # Keep short! Each phrase adds ~200ms to startup time
+    # Comma-separated list
+    phrases: "Hmm...,Let me think...,One moment..."
+    
+    # Silence timeout in milliseconds
+    # If first audio chunk doesn't arrive within this time, send filler
+    # Recommended: 500-800ms (research shows 600ms is sweet spot)
+    silenceTimeoutMs: "600"
+
+  # ---------------------------------------------------------------------------
   # Session Configuration (ADR-003: Conversation Memory)
   # ---------------------------------------------------------------------------
   # Controls conversation memory with Redis session store.
@@ -155,7 +184,7 @@ gateway:
   # When releasing: bump this tag + Chart.yaml + pyproject.toml together
   # Override at deploy: helm upgrade ... --set gateway.image=...:v1.4.0
   # ---------------------------------------------------------------------------
-  image: docker.io/sagdesai/voice-gateway:v1.4.0
+  image: docker.io/sagdesai/voice-gateway:v1.5.0
   imagePullPolicy: Always     # Always = pull latest (dev), IfNotPresent (prod)
   
   # ---------------------------------------------------------------------------

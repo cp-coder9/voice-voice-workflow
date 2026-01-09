@@ -1,11 +1,11 @@
 # Project Roadmap
 
-> **Last Updated**: 2026-01-07  
-> **Current Version**: 1.4.0 (Conversation Memory)
+> **Last Updated**: 2026-01-09  
+> **Current Version**: 1.5.0 (Filler Audio)
 
 ## Overview
 
-Voice-to-Voice is production-ready with full NIM stack (ASR + LLM + TTS) and **conversation memory**. Current focus: **reducing latency and adding natural interruption handling**.
+Voice-to-Voice is production-ready with full NIM stack (ASR + LLM + TTS), **conversation memory**, and **filler audio acknowledgment**. Current focus: **adding natural interruption handling (barge-in)**.
 
 **Status**: See [STATUS.md](STATUS.md) for what's working today.  
 **History**: See [CHANGELOG.md](../CHANGELOG.md) for version history.
@@ -18,12 +18,9 @@ What we're working on right now.
 
 | Feature | Priority | Effort | Detail |
 |---------|----------|--------|--------|
-| Filler Audio | 🔴 Critical | 0.5 day | [→](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md) |
 | Barge-In Support | 🔴 Critical | 2-3 days | [→](guides/features/BARGE_IN_SUPPORT.md) |
 
-### Why These Next?
-
-**Filler Audio** - Users need acknowledgment while waiting for LLM response. "Hmm", "Let me think..." reduces perceived latency.
+### Why This Next?
 
 **Barge-In** - Users should be able to interrupt long responses. Critical for natural conversation flow.
 
@@ -44,7 +41,7 @@ Prioritized backlog. Will pick up after "Now" items complete.
 
 | Feature | Priority | Effort | Detail |
 |---------|----------|--------|--------|
-| Pipeline Decoupling | 🔴 Critical | 2-3 days | LLM→TTS async queue (~400ms gain) |
+| ~~Pipeline Decoupling~~ | ✅ Done | - | Implemented via Producer-Consumer in v1.5.0 |
 | Phrase-level TTS | 🟠 High | 1 day | Split at commas (~200ms gain) |
 
 ---
@@ -83,7 +80,8 @@ Completed in last 30 days. Full history in [CHANGELOG.md](../CHANGELOG.md).
 
 | Version | Date | Highlights |
 |---------|------|------------|
-| **1.4.0** | 2026-01-07 | Conversation memory with Redis session store ([ADR-003](decisions/ADR-003-conversation-memory.md)) |
+| **1.5.0** | 2026-01-09 | Filler audio with First-Chunk Timeout pattern ([Feature](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md)) |
+| 1.4.0 | 2026-01-07 | Conversation memory with Redis session store ([ADR-003](decisions/ADR-003-conversation-memory.md)) |
 | 1.3.0 | 2026-01-06 | Natural conversation system prompt |
 | 1.2.0 | 2026-01-06 | Swap LLM to Qwen 2.5 7B |
 | 1.1.1 | 2026-01-05 | Fix PV/PVC, MIG support |
@@ -99,7 +97,7 @@ All features have detailed implementation specs in `docs/guides/features/`:
 |---------|--------|------|
 | System Prompt | ✅ Done (v1.3.0) | [CONVERSATIONAL_SYSTEM_PROMPT.md](guides/features/CONVERSATIONAL_SYSTEM_PROMPT.md) |
 | Conversation Memory | ✅ Done (v1.4.0) | [CONVERSATION_MEMORY.md](guides/features/CONVERSATION_MEMORY.md) |
-| Filler Audio | 🔥 Now | [FILLER_AUDIO_ACKNOWLEDGMENT.md](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md) |
+| Filler Audio | ✅ Done (v1.5.0) | [FILLER_AUDIO_ACKNOWLEDGMENT.md](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md) |
 | Barge-In | 🔥 Now | [BARGE_IN_SUPPORT.md](guides/features/BARGE_IN_SUPPORT.md) |
 | Adaptive Length | 📋 Planned | [ADAPTIVE_RESPONSE_LENGTH.md](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |
 | Voice Prosody | 📋 Planned | [VOICE_PROSODY_WARMTH.md](guides/features/VOICE_PROSODY_WARMTH.md) |

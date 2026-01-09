@@ -24,16 +24,19 @@ In voice-to-voice, **the response IS the audio**. Text should be:
 ✅ Good: Hear the response, see transcript later
 ```
 
-### 2. Minimal Visual States
+### 2. Minimal Visual States (Testing Only)
 
-Users need to know 3 things:
+> ⚠️ **Note**: Visual state indicators are for **testing/development only**. In production voice applications, users need **audio acknowledgment** (filler sounds like "Hmm...", "Let me think...") since they won't be watching a screen.
+
+For test clients, users need to know 3 things:
 1. **Listening** - "I'm ready for your input"
 2. **Thinking** - "I heard you, processing..."
 3. **Speaking** - "Here's my response"
 
 ```
 ❌ Bad: "ASR processing... LLM generating token 47... TTS synthesizing..."
-✅ Good: 🎤 → 💭 → 🔊
+✅ Good: 🎤 → 💭 → 🔊 (for testing)
+✅ Production: Audio acknowledgment "Hmm..." while thinking
 ```
 
 ### 3. Final Results Only
@@ -128,12 +131,16 @@ if response.HasField('event'):
 
 ## Client Modes
 
+> ⚠️ **Important**: These test clients are for **development and testing only**. The visual feedback (state animations, text displays) is NOT a production UX solution. In production, users need **audio feedback** (filler sounds, acknowledgments) since they won't be looking at a terminal.
+>
+> ✅ **Filler Audio is now implemented (v1.5.0)**: See [Filler Audio](features/FILLER_AUDIO_ACKNOWLEDGMENT.md) for the First-Chunk Timeout pattern that provides "Hmm...", "Let me think..." acknowledgment when responses are slow.
+
 We provide three client implementations:
 
 | Client | File | Use Case |
 |--------|------|----------|
 | **v1 (Original)** | `test_mic_client.py` | Debug/development |
-| **v2 (Clean)** | `test_mic_client_v2.py` | Normal usage |
+| **v2 (Clean)** | `test_mic_client_v2.py` | Testing |
 | **Minimal** | `test_mic_client_minimal.py` | Demo/presentation |
 
 ### Usage

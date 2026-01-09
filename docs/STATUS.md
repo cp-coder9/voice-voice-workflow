@@ -1,7 +1,7 @@
 # Project Status
 
-> **Last Updated**: 2026-01-07  
-> **Current Version**: 1.4.0
+> **Last Updated**: 2026-01-09  
+> **Current Version**: 1.5.0
 
 Quick reference for what's deployed, what's working, and known limitations.
 
@@ -82,6 +82,7 @@ GPU 2: TTS NIM (Magpie)         - ~13GB VRAM
 | Secrets | ✅ | Helm template + existing secret ref |
 | Security Context | ✅ | Non-root (UID 1000), read-only FS, drop caps |
 | Conversation Memory | ✅ | Redis session store, 5-turn window (v1.4.0) |
+| Filler Audio | ✅ | First-Chunk Timeout pattern, 600ms default (v1.5.0) |
 
 ---
 
@@ -138,6 +139,12 @@ Tested 2026-01-04 with load testing framework.
 
 **Future Fix**: Full-duplex with state machine (long-term).
 
+### ~~Issue 4: No Audio Acknowledgment~~ ✅ FIXED in v1.5.0
+
+**Fixed**: Filler audio implemented with First-Chunk Timeout pattern. See [Filler Audio](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md).
+
+Users now hear "Hmm...", "Let me think..." if response takes > 600ms.
+
 ### ~~Issue: Stateless Conversations~~ ✅ FIXED in v1.4.0
 
 **Fixed**: Conversation memory implemented with Redis session store. See [ADR-003](decisions/ADR-003-conversation-memory.md).
@@ -157,12 +164,19 @@ Tested 2026-01-04 with load testing framework.
 | `voice_gateway_e2e_latency_seconds` | Histogram | End-to-end latency |
 | `voice_gateway_active_streams` | Gauge | Concurrent streams |
 | `voice_gateway_requests_total` | Counter | Request count by status |
+| `voice_gateway_filler_sent_total` | Counter | Filler audio sent (by phrase) |
+| `voice_gateway_filler_skipped_total` | Counter | Filler skipped (by reason) |
 
 ### Dashboards (Grafana)
 
-- Voice Gateway Dashboard (custom)
-- DCGM GPU Metrics (ID: 12239)
-- Token Usage & Optimization panels
+- **Voice Gateway Dashboard** (custom) with sections:
+  - 🎯 HPA Scaling Overview
+  - 🖥️ GPU Usage (3 GPUs: LLM, ASR, TTS)
+  - ⏱️ Latency & Performance
+  - 🎙️ Filler Audio (latency masking stats)
+  - 🪙 Token Usage & Optimization
+
+- **Dashboard Variable**: `llm_pod_pattern` - Change LLM model from dropdown
 
 ### Ports
 
@@ -175,11 +189,13 @@ Tested 2026-01-04 with load testing framework.
 
 ## Client Usage
 
+> ⚠️ **Note**: These test clients are for **development and testing only**. The visual feedback (💭 Thinking... animations) does NOT represent production UX. In production, users need **audio acknowledgment** (filler sounds) since they won't be watching a terminal. See [Filler Audio](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md).
+
 ```bash
 # Development/Debug (shows everything)
 uv run test_mic_client.py
 
-# Normal usage (clean turn-based)
+# Testing (clean turn-based)
 uv run test_mic_client_v2.py
 
 # Demo mode (audio-only, animated states)
@@ -203,6 +219,9 @@ Key environment variables (via ConfigMap):
 | `REDIS_URI` | `redis://redis:6379` | Session store endpoint |
 | `SESSION_TIMEOUT_SECONDS` | 300 | Session TTL (5 min) |
 | `SESSION_MAX_TURNS` | 5 | Conversation history window |
+| `FILLER_ENABLED` | true | Enable filler audio |
+| `FILLER_PHRASES` | "Hmm...,..." | Filler phrases (comma-separated) |
+| `FILLER_SILENCE_TIMEOUT_MS` | 600 | Timeout before sending filler |
 
 ---
 

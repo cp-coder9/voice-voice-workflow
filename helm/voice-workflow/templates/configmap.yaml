@@ -26,6 +26,11 @@ data:
   TTS_VOICE: {{ .Values.config.tts.voice | quote }}
   TTS_SAMPLE_RATE: {{ .Values.config.tts.sampleRate | quote }}
   
+  # Filler Audio Configuration (First-Chunk Timeout Pattern)
+  FILLER_ENABLED: {{ .Values.config.filler.enabled | quote }}
+  FILLER_PHRASES: {{ .Values.config.filler.phrases | quote }}
+  FILLER_SILENCE_TIMEOUT_MS: {{ .Values.config.filler.silenceTimeoutMs | quote }}
+  
   # Session Configuration (ADR-003: Conversation Memory)
   REDIS_URI: {{ .Values.config.session.redisUri | quote }}
   SESSION_TIMEOUT_SECONDS: {{ .Values.config.session.timeoutSeconds | quote }}

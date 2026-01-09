@@ -1,205 +1,262 @@
 # Feature: Filler Audio & Acknowledgment Sounds
 
-**Status**: Planned  
-**Priority**: 🔴 Critical  
-**Effort**: 0.5 day  
-**Impact**: High (masks latency perception)
+**Status**: ✅ Implemented  
+**Version**: 1.5.0  
+**Pattern**: First-Chunk Timeout (Producer-Consumer)
 
-## Problem
+---
 
-Complete silence during processing (1-2 seconds) feels like eternity to users. They don't know if they were heard, leading to:
+## Overview
 
-- Repeating themselves
-- Talking over the AI when it finally responds
-- Perception of slowness even when latency is acceptable
+Provides instant audio acknowledgment ("Hmm...", "Let me think...") when response generation is slow. Uses the **First-Chunk Timeout** pattern - the gold standard for voice UX.
 
-## Solution
-
-Generate instant audio acknowledgment before LLM processing begins. This creates the illusion of responsiveness.
-
-## Options
-
-### Option 1: Pre-synthesized Filler Phrases
-
-Pre-generate common filler audio at startup:
-
-```python
-FILLER_PHRASES = [
-    "Hmm...",
-    "Let me think...",
-    "One moment...",
-    "Okay...",
-    "Sure...",
-]
-```
-
-### Option 2: Non-verbal Acknowledgment Sounds
-
-- Soft "thinking" tone/click
-- Brief musical note
-- Subtle "uh-huh" sound
-
-### Option 3: Dynamic Fillers (Advanced)
-
-Context-aware fillers:
-- "Interesting question..." (for complex queries)
-- "Let me check..." (for factual queries)
-- "Hmm, good point..." (for opinions)
-
-## Implementation
-
-### 1. Pre-generate filler audio at startup
-
-**File**: `services/voice-gateway/src/main.py`
-
-```python
-class VoiceGatewayServicer:
-    def __init__(self):
-        # ... existing init ...
-        self.filler_audio = self._pregenerate_fillers()
-    
-    def _pregenerate_fillers(self) -> Dict[str, bytes]:
-        """Pre-synthesize filler audio at startup."""
-        fillers = {}
-        phrases = ["Hmm...", "Let me see...", "One moment..."]
-        
-        # Use TTS to synthesize each phrase once
-        for phrase in phrases:
-            try:
-                # Blocking call at startup is fine
-                audio = self._synthesize_sync(phrase)
-                fillers[phrase] = audio
-                logger.info(f"Pre-generated filler: {phrase}")
-            except Exception as e:
-                logger.warning(f"Failed to generate filler '{phrase}': {e}")
-        
-        return fillers
-    
-    def get_random_filler(self) -> bytes:
-        """Get random filler audio."""
-        import random
-        if self.filler_audio:
-            phrase = random.choice(list(self.filler_audio.keys()))
-            return self.filler_audio[phrase]
-        return b''
-```
-
-### 2. Send filler immediately after ASR final
-
-```python
-# In StreamAudio, after receiving final transcript:
-async for transcript, is_final in asr_stream:
-    if is_final:
-        logger.info(f"Final ASR: {transcript}")
-        
-        # Send filler IMMEDIATELY (before LLM processing)
-        filler_audio = self.get_random_filler()
-        if filler_audio:
-            yield voice_workflow_pb2.ServerMessage(audio_chunk=filler_audio)
-        
-        # Then proceed with LLM call
-        yield voice_workflow_pb2.ServerMessage(
-            event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.PROCESSING)
-        )
-        
-        llm_stream = self.llm_client.generate_response(transcript)
-        # ... rest of processing ...
-```
-
-### 3. Configuration
-
-```yaml
-# ConfigMap
-data:
-  ENABLE_FILLER_AUDIO: "true"
-  FILLER_PHRASES: "Hmm...,Let me think...,One moment..."
-```
-
-## Alternative: Static Audio Files
-
-If TTS synthesis at startup is slow, use pre-recorded audio files:
-
-```
-services/voice-gateway/src/audio/
-├── filler_hmm.wav
-├── filler_thinking.wav
-└── filler_moment.wav
-```
-
-```python
-import wave
-import os
-
-def load_filler_files(self) -> Dict[str, bytes]:
-    fillers = {}
-    audio_dir = os.path.join(os.path.dirname(__file__), 'audio')
-    
-    for filename in os.listdir(audio_dir):
-        if filename.startswith('filler_'):
-            path = os.path.join(audio_dir, filename)
-            with wave.open(path, 'rb') as wav:
-                fillers[filename] = wav.readframes(wav.getnframes())
-    
-    return fillers
-```
-
-## Timing Considerations
+### How It Works
 
 ```
 User stops speaking
     │
-    ▼ (~100ms) ASR final transcript
+    ▼ ASR Final transcript
     │
-    ▼ (IMMEDIATE) Send filler audio "Hmm..."
-    │
-    ▼ (~500-1000ms) LLM first token arrives
-    │
-    ▼ Stream real response
+    ├──────────────────────────────┐
+    │                              │
+    ▼                              ▼
+  Producer                    Timeout Timer
+  (LLM → TTS → Queue)          (600ms default)
+    │                              │
+    │                              │
+    ▼                              ▼
+  First Audio Chunk           Timer Fires
+    │                              │
+    └────────── RACE ──────────────┘
+                │
+                ▼
+        If audio wins: Send audio directly (no filler)
+        If timer wins: Send filler, then audio when ready
 ```
 
-**Key**: Filler must be sent **before** waiting for LLM. Don't await LLM then send filler.
+### Key Benefits
 
-## Audio Format
+| Benefit | Description |
+|---------|-------------|
+| **Zero false positives** | Filler only sent when actually needed |
+| **Perfect timing** | User hears something at exactly `timeout` ms |
+| **Voice consistency** | Fillers use same TTS voice as responses |
+| **No prediction needed** | Reacts to actual timing, not guesses |
 
-Filler audio should match TTS output format:
-- Sample rate: 16000 Hz (match client config)
-- Format: LINEAR_PCM (int16)
-- Channels: 1 (mono)
+---
 
-## Variation to Avoid Repetition
+## Configuration
+
+### Helm Values (`values.yaml`)
+
+```yaml
+config:
+  filler:
+    enabled: true                              # Master switch
+    phrases: "Hmm...,Let me think...,One moment..."  # Comma-separated
+    silenceTimeoutMs: "600"                    # When to send filler
+```
+
+### Environment Variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `FILLER_ENABLED` | `true` | Enable/disable filler audio |
+| `FILLER_PHRASES` | `Hmm...,Let me think...,One moment...` | Phrases to pre-generate |
+| `FILLER_SILENCE_TIMEOUT_MS` | `600` | Timeout before sending filler |
+
+---
+
+## Architecture: Producer-Consumer Pattern
+
+### Why This Pattern?
+
+The challenge: You can't easily "race" a timeout against audio arrival in a linear async loop.
+
+**Solution**: Decouple generation (Producer) from streaming (Consumer) using `asyncio.Queue`.
 
 ```python
-def get_random_filler(self) -> bytes:
-    """Get filler, avoiding recent repeats."""
-    if not self.filler_audio:
-        return b''
-    
-    available = [k for k in self.filler_audio.keys() 
-                 if k != self._last_filler]
-    
-    if not available:
-        available = list(self.filler_audio.keys())
-    
-    phrase = random.choice(available)
-    self._last_filler = phrase
-    return self.filler_audio[phrase]
+# Producer (background task)
+async def audio_producer():
+    async for text in llm_stream:
+        await queue.put(('llm_chunk', text))
+        if sentence_complete:
+            async for audio in tts_stream:
+                await queue.put(('audio', audio))
+    await queue.put(('end', None))
+
+# Consumer (main loop)
+while True:
+    try:
+        item = await asyncio.wait_for(queue.get(), timeout=0.6)
+        # Process item...
+    except asyncio.TimeoutError:
+        # Send filler!
+        yield filler_audio
 ```
 
-## Files to Modify
+### Flow Diagram
 
-- `services/voice-gateway/src/main.py` - Add filler generation and sending
-- `helm/voice-workflow/templates/configmap.yaml` - Add config options
-- Optionally: `services/voice-gateway/src/audio/` - Static filler files
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                         StreamAudio                              │
+│                                                                  │
+│  ┌────────────────────┐         ┌────────────────────────────┐  │
+│  │   Audio Producer   │         │      Audio Consumer         │  │
+│  │   (Background)     │         │      (Main Generator)       │  │
+│  │                    │         │                              │  │
+│  │  LLM Stream        │         │  wait_for(queue, timeout)   │  │
+│  │      │             │ Queue   │         │                    │  │
+│  │      ▼             │────────▶│         ▼                    │  │
+│  │  TTS Synthesis     │         │  TimeoutError?               │  │
+│  │      │             │         │    YES → Send Filler         │  │
+│  │      ▼             │         │    NO  → Send Audio          │  │
+│  │  queue.put(audio)  │         │                              │  │
+│  └────────────────────┘         └────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Implementation Details
+
+### Voice Clone Cache (Startup)
+
+At gateway startup, filler phrases are pre-generated using TTS:
+
+```python
+def _init_filler_cache(self):
+    """Pre-generate fillers using same TTS voice as responses."""
+    tts_client = TTSClient(auth=self.tts_auth, ...)
+    
+    for phrase in ["Hmm...", "Let me think...", "One moment..."]:
+        audio = tts_client.synthesize_sync(phrase)
+        self.filler_audio[phrase] = audio  # ~16KB per phrase
+```
+
+**Benefits:**
+- Voice matches response audio perfectly
+- Zero runtime TTS cost for fillers
+- Auto-updates when TTS model changes
+
+**Startup Impact:** ~600ms (3 phrases × 200ms each)
+
+### Timeout Configuration
+
+| Timeout | Use Case |
+|---------|----------|
+| 400ms | Aggressive - sends filler more often |
+| **600ms** | **Recommended** - research-backed sweet spot |
+| 800ms | Conservative - fewer fillers, more silence |
+
+---
+
+## Metrics
+
+### Prometheus Metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `voice_gateway_filler_sent_total` | Counter | Fillers sent (by phrase) |
+| `voice_gateway_filler_skipped_total` | Counter | Fillers skipped (by reason) |
+| `voice_gateway_filler_cache_size_bytes` | Gauge | Cache memory usage |
+
+### Grafana Queries
+
+```promql
+# Filler rate (what % of responses needed filler?)
+sum(rate(voice_gateway_filler_sent_total[5m])) / 
+sum(rate(voice_gateway_requests_total[5m]))
+
+# Most common filler phrase
+topk(3, sum by (phrase) (voice_gateway_filler_sent_total))
+
+# Skip reasons
+sum by (reason) (rate(voice_gateway_filler_skipped_total[5m]))
+```
+
+---
 
 ## Testing
 
-1. Enable debug logging, verify filler sent before LLM TTFT
-2. Time perception test: Does it feel faster with fillers?
-3. Verify filler audio plays correctly on client
-4. Test with fillers disabled (config toggle)
+### Verify Filler Cache at Startup
+
+```bash
+# Check logs for filler initialization
+kubectl logs -l app=voice-gateway | grep -i filler
+
+# Expected output:
+# Initializing filler audio cache (3 phrases)...
+# Cached filler: 'Hmm...' (15,872 bytes)
+# Cached filler: 'Let me think...' (24,576 bytes)
+# Cached filler: 'One moment...' (20,480 bytes)
+# Filler cache ready: 3 phrases, 60,928 bytes, timeout=600ms
+```
+
+### Verify Filler Metrics
+
+```bash
+# Port-forward to metrics
+kubectl port-forward -n voice-workflow svc/voice-gateway-gateway 8080:8080
+
+# Check metrics
+curl localhost:8080/metrics | grep filler
+```
+
+### Test Scenarios
+
+| Scenario | Expected Behavior |
+|----------|-------------------|
+| Fast response (< 600ms) | No filler, audio plays immediately |
+| Slow response (> 600ms) | Filler at 600ms, then audio |
+| Very slow (> 2s) | Filler at 600ms, audio whenever ready |
+| Filler disabled | No filler ever, normal flow |
+
+### Load Test Verification
+
+```bash
+# Run load test, check filler ratio
+# High filler ratio = system under stress
+# Low filler ratio = system performing well
+```
+
+---
+
+## Tuning Guide
+
+### When to Adjust Timeout
+
+| Symptom | Action |
+|---------|--------|
+| Filler feels unnecessary | Increase timeout (700-800ms) |
+| Too much silence before filler | Decrease timeout (400-500ms) |
+| Filler interrupts fast responses | Check E2E latency, may need system optimization |
+
+### When to Adjust Phrases
+
+| Language | Recommended Phrases |
+|----------|---------------------|
+| English | "Hmm...", "Let me think...", "One moment..." |
+| Hindi | "हम्म...", "एक पल...", "सोचने दो..." |
+| Formal | "One moment please...", "Let me check..." |
+| Casual | "Hmm...", "So...", "Well..." |
+
+---
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| `helm/voice-workflow/values.yaml` | Added `config.filler` section |
+| `helm/voice-workflow/templates/configmap.yaml` | Added filler env vars |
+| `services/voice-gateway/src/metrics.py` | Added filler metrics |
+| `services/voice-gateway/src/clients/tts.py` | Added `synthesize_sync()` |
+| `services/voice-gateway/src/main.py` | Producer-Consumer implementation |
+
+---
 
 ## Related
 
-- [Pipeline Decoupling](../ROADMAP.md#1-pipeline-decoupling--critical) - Further latency reduction
-- [Conversational System Prompt](CONVERSATIONAL_SYSTEM_PROMPT.md) - Natural language style
-
+- [Barge-In Support](BARGE_IN_SUPPORT.md) - Interrupt during filler/response
+- [Voice UX Best Practices](../VOICE_UX_BEST_PRACTICES.md) - Overall voice design
+- [ADR-003: Conversation Memory](../../decisions/ADR-003-conversation-memory.md) - Session handling

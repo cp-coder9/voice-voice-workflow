@@ -1,6 +1,10 @@
 # ServiceMonitor for NIM LLM
 # Enables Prometheus to scrape NIM application metrics
 # See docs/guides/HPA_DESIGN_ANALYSIS.md for full details
+#
+# NOTE: This selector uses matchExpressions to exclude ASR and TTS NIMs.
+# Works with Qwen, Llama, Mistral, etc.
+# Update when model name changes OR see docs/guides/OBSERVABILITY.md for flexible config.
 
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -11,8 +15,17 @@ metadata:
     release: kube-prometheus-stack
 spec:
   selector:
-    matchLabels:
-      app.kubernetes.io/name: meta-llama3-8b-instruct
+    # Use matchExpressions only (matchLabels + matchExpressions uses AND logic)
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          - nim-service
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values:
+          - asr-nim
+          - tts-nim
   namespaceSelector:
     matchNames:
       - voice-workflow

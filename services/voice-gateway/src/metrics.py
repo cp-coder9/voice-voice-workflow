@@ -152,6 +152,27 @@ class VoiceGatewayMetrics:
         )
         
         # -------------------------------------------------------------------------
+        # Filler Audio Metrics (First-Chunk Timeout Pattern)
+        # -------------------------------------------------------------------------
+        
+        self.filler_sent = Counter(
+            'voice_gateway_filler_sent_total',
+            'Number of filler audio clips sent (indicates slow response)',
+            ['phrase'],  # Which filler phrase was used
+        )
+        
+        self.filler_skipped = Counter(
+            'voice_gateway_filler_skipped_total',
+            'Number of times filler was skipped (fast response)',
+            ['reason'],  # 'fast_response', 'disabled', 'not_ready'
+        )
+        
+        self.filler_cache_size = Gauge(
+            'voice_gateway_filler_cache_size_bytes',
+            'Total size of pre-generated filler audio cache in bytes',
+        )
+        
+        # -------------------------------------------------------------------------
         # Gauges
         # -------------------------------------------------------------------------
         

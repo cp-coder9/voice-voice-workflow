@@ -3,18 +3,22 @@ Voice Gateway Service - Main Entry Point
 
 ADR-003: Conversation Memory with Redis Session Store
 See: docs/decisions/ADR-003-conversation-memory.md
+
+Filler Audio: First-Chunk Timeout Pattern (Producer-Consumer)
+See: docs/guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md
 """
 
 import asyncio
 import logging
 import grpc
 import os
+import random
 import signal
 import uuid
 import riva.client
 from concurrent import futures
 from importlib.metadata import version as get_version, PackageNotFoundError
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Dict, Optional
 
 
 def get_app_version() -> str:
@@ -93,6 +97,89 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
             model=self.llm_client.model,
             asr_lang=os.getenv("ASR_LANGUAGE", "en-US")
         )
+        
+        # =====================================================================
+        # Filler Audio Configuration (First-Chunk Timeout Pattern)
+        # =====================================================================
+        self.filler_enabled = os.getenv("FILLER_ENABLED", "true").lower() == "true"
+        self.filler_phrases = [
+            p.strip() for p in 
+            os.getenv("FILLER_PHRASES", "Hmm...,Let me think...,One moment...").split(",")
+            if p.strip()
+        ]
+        self.filler_silence_timeout_ms = int(os.getenv("FILLER_SILENCE_TIMEOUT_MS", "600"))
+        
+        # Filler audio cache (Voice Clone Cache)
+        self.filler_audio: Dict[str, bytes] = {}
+        self._last_filler: Optional[str] = None
+        
+        # Initialize filler cache at startup
+        if self.filler_enabled:
+            self._init_filler_cache()
+        else:
+            logger.info("Filler audio disabled via config")
+    
+    def _init_filler_cache(self) -> None:
+        """
+        Pre-generate filler audio using TTS at startup (Voice Clone Cache).
+        
+        Uses synchronous TTS synthesis - safe at startup, blocks ~1 second total.
+        Gracefully degrades if TTS is unavailable.
+        """
+        logger.info(f"Initializing filler audio cache ({len(self.filler_phrases)} phrases)...")
+        
+        try:
+            # Create TTS client for filler generation
+            tts_client = TTSClient(
+                auth=self.tts_auth,
+                language_code=os.getenv("ASR_LANGUAGE", "en-US"),
+                sample_rate=int(os.getenv("TTS_SAMPLE_RATE", "16000"))
+            )
+            
+            total_bytes = 0
+            for phrase in self.filler_phrases:
+                try:
+                    audio = tts_client.synthesize_sync(phrase)
+                    if audio:
+                        self.filler_audio[phrase] = audio
+                        total_bytes += len(audio)
+                        logger.info(f"Cached filler: '{phrase}' ({len(audio):,} bytes)")
+                except Exception as e:
+                    logger.warning(f"Failed to generate filler '{phrase}': {e}")
+            
+            METRICS.filler_cache_size.set(total_bytes)
+            
+            if self.filler_audio:
+                logger.info(
+                    f"Filler cache ready: {len(self.filler_audio)} phrases, "
+                    f"{total_bytes:,} bytes, timeout={self.filler_silence_timeout_ms}ms"
+                )
+            else:
+                logger.warning("Filler cache is empty - fillers will be skipped")
+                
+        except Exception as e:
+            logger.error(f"Failed to initialize filler cache: {e}")
+            METRICS.filler_skipped.labels(reason='init_failed').inc()
+    
+    def _get_random_filler(self) -> tuple[Optional[bytes], Optional[str]]:
+        """
+        Get random filler audio, avoiding repetition.
+        
+        Returns:
+            tuple: (audio_bytes, phrase) or (None, None) if no fillers available
+        """
+        if not self.filler_audio:
+            return None, None
+        
+        # Avoid repeating the same filler consecutively
+        available = [p for p in self.filler_audio.keys() if p != self._last_filler]
+        if not available:
+            available = list(self.filler_audio.keys())
+        
+        phrase = random.choice(available)
+        self._last_filler = phrase
+        
+        return self.filler_audio[phrase], phrase
 
     async def StreamAudio(self, request_iterator, context):
         """
@@ -211,55 +298,133 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                     messages = session_state.get_messages_for_llm(transcript)
                     logger.debug(f"Session {session_id}: {len(session_state.history)//2} previous turns")
 
-                    # Send to LLM with conversation history
-                    llm_stream = self.llm_client.generate_response_with_history(messages)
+                    # ==========================================================
+                    # PRODUCER-CONSUMER PATTERN (First-Chunk Timeout)
+                    # ==========================================================
+                    # Instead of linear LLM→TTS→yield, we:
+                    # 1. Start producer (LLM→TTS→queue) in background
+                    # 2. Consumer races first chunk against timeout
+                    # 3. If timeout wins, send filler first
+                    # ==========================================================
                     
-                    # Buffer for TTS and full response collection
-                    sentence_buffer = ""
-                    full_response = ""  # ADR-003: Collect full response for session storage
+                    audio_queue: asyncio.Queue = asyncio.Queue()
+                    full_response_container = [""]  # Mutable container for producer
                     
-                    async for text_chunk in llm_stream:
-                        yield voice_workflow_pb2.ServerMessage(llm_response_chunk=text_chunk)
+                    async def audio_producer():
+                        """Producer: LLM → TTS → Queue (runs in background)."""
+                        sentence_buffer = ""
+                        speaking_event_sent = False
                         
-                        sentence_buffer += text_chunk
-                        full_response += text_chunk  # ADR-003: Accumulate response
-                        
-                        # Simple sentence splitting
-                        if any(p in text_chunk for p in ['.', '?', '!', '।', '\n']):
-                            # Speak what we have
-                            to_speak = sentence_buffer.strip()
-                            if to_speak:
-                                yield voice_workflow_pb2.ServerMessage(
-                                    event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.SPEAKING)
-                                )
-                                logger.info(f"Speaking: {to_speak}")
-                                tts_stream = tts_client.synthesize_stream(to_speak)
-                                async for audio_chunk in tts_stream:
+                        try:
+                            llm_stream = self.llm_client.generate_response_with_history(messages)
+                            
+                            async for text_chunk in llm_stream:
+                                # Send LLM chunk to client (for transcript display)
+                                await audio_queue.put(('llm_chunk', text_chunk))
+                                
+                                sentence_buffer += text_chunk
+                                full_response_container[0] += text_chunk
+                                
+                                # On sentence boundary, synthesize to audio
+                                if any(p in text_chunk for p in ['.', '?', '!', '।', '\n']):
+                                    to_speak = sentence_buffer.strip()
+                                    if to_speak:
+                                        if not speaking_event_sent:
+                                            await audio_queue.put(('speaking_event', None))
+                                            speaking_event_sent = True
+                                        
+                                        async for audio_chunk in tts_client.synthesize_stream(to_speak):
+                                            await audio_queue.put(('audio', audio_chunk))
+                                        sentence_buffer = ""
+                            
+                            # Process remaining buffer
+                            if sentence_buffer.strip():
+                                to_speak = sentence_buffer.strip()
+                                if not speaking_event_sent:
+                                    await audio_queue.put(('speaking_event', None))
+                                
+                                async for audio_chunk in tts_client.synthesize_stream(to_speak):
+                                    await audio_queue.put(('audio', audio_chunk))
+                                    
+                        except Exception as e:
+                            logger.error(f"Producer error: {e}")
+                            await audio_queue.put(('error', e))
+                        finally:
+                            await audio_queue.put(('end', None))
+                    
+                    # Start producer in background
+                    producer_task = asyncio.create_task(audio_producer())
+                    
+                    # Consumer: Race between first audio chunk and timeout
+                    filler_sent = False
+                    first_audio_received = False
+                    timeout_seconds = self.filler_silence_timeout_ms / 1000.0
+                    
+                    try:
+                        while True:
+                            try:
+                                # Wait for next item OR timeout (only before first audio)
+                                if not first_audio_received and self.filler_enabled and self.filler_audio:
+                                    item = await asyncio.wait_for(
+                                        audio_queue.get(),
+                                        timeout=timeout_seconds
+                                    )
+                                else:
+                                    # After first audio, wait indefinitely
+                                    item = await audio_queue.get()
+                                
+                                msg_type, data = item
+                                
+                                if msg_type == 'end':
+                                    break
+                                    
+                                elif msg_type == 'error':
+                                    raise data
+                                    
+                                elif msg_type == 'llm_chunk':
+                                    yield voice_workflow_pb2.ServerMessage(llm_response_chunk=data)
+                                    
+                                elif msg_type == 'speaking_event':
+                                    yield voice_workflow_pb2.ServerMessage(
+                                        event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.SPEAKING)
+                                    )
+                                    
+                                elif msg_type == 'audio':
+                                    first_audio_received = True
+                                    
                                     # Record E2E latency on first audio chunk
                                     if not e2e_recorded:
                                         e2e_timer.stop()
                                         METRICS.e2e_latency.observe(e2e_timer.duration)
-                                        logger.info(f"E2E latency: {e2e_timer.duration:.3f}s")
+                                        logger.info(f"E2E latency: {e2e_timer.duration:.3f}s (filler={filler_sent})")
                                         e2e_recorded = True
-                                    yield voice_workflow_pb2.ServerMessage(audio_chunk=audio_chunk)
-                            sentence_buffer = ""
+                                    
+                                    yield voice_workflow_pb2.ServerMessage(audio_chunk=data)
+                                    
+                            except asyncio.TimeoutError:
+                                # Timeout fired before first audio → send filler
+                                if not filler_sent and not first_audio_received:
+                                    filler_audio, filler_phrase = self._get_random_filler()
+                                    if filler_audio:
+                                        yield voice_workflow_pb2.ServerMessage(audio_chunk=filler_audio)
+                                        filler_sent = True
+                                        METRICS.filler_sent.labels(phrase=filler_phrase).inc()
+                                        logger.info(f"Sent filler '{filler_phrase}' (timeout={self.filler_silence_timeout_ms}ms)")
+                                # Continue waiting for actual audio (no more timeout)
+                                continue
+                                
+                    finally:
+                        # Ensure producer completes
+                        if not producer_task.done():
+                            await producer_task
                     
-                    # Process remaining buffer
-                    if sentence_buffer.strip():
-                        to_speak = sentence_buffer.strip()
-                        logger.info(f"Speaking (Final): {to_speak}")
-                        tts_stream = tts_client.synthesize_stream(to_speak)
-                        async for audio_chunk in tts_stream:
-                            # Record E2E latency on first audio chunk (if not already recorded)
-                            if not e2e_recorded:
-                                e2e_timer.stop()
-                                METRICS.e2e_latency.observe(e2e_timer.duration)
-                                logger.info(f"E2E latency: {e2e_timer.duration:.3f}s")
-                                e2e_recorded = True
-                            yield voice_workflow_pb2.ServerMessage(audio_chunk=audio_chunk)
+                    # Record if filler was skipped (fast response)
+                    if not filler_sent and self.filler_enabled:
+                        METRICS.filler_skipped.labels(reason='fast_response').inc()
 
                     # ADR-003 Decision 2: Per-turn WRITE after LLM response complete
                     # This ensures the turn is persisted before moving to next
+                    full_response = full_response_container[0]
                     session_state.add_turn(transcript, full_response.strip())
                     await self.session_store.save(session_id, session_state)
                     logger.debug(f"Session {session_id}: saved turn, now {len(session_state.history)//2} turns")

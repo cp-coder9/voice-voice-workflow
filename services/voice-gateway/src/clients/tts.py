@@ -90,3 +90,41 @@ class TTSClient:
                 raise item
             yield item
 
+    def synthesize_sync(self, text: str) -> bytes:
+        """
+        Synchronous synthesis for startup/initialization (Voice Clone Cache).
+        
+        WARNING: Only use during startup for pre-generating filler audio.
+        Do NOT use in the request path - it blocks the event loop.
+        
+        Args:
+            text: Short text to synthesize (e.g., "Hmm...", "Let me think...")
+            
+        Returns:
+            bytes: Complete audio data (LINEAR_PCM, 16kHz mono)
+            
+        Raises:
+            RuntimeError: If called from within an async context
+        """
+        # Collect all audio chunks synchronously
+        audio_chunks = []
+        
+        try:
+            responses = self.tts_service.synthesize_online(
+                text=text,
+                language_code=self.language_code,
+                encoding=riva.client.AudioEncoding.LINEAR_PCM,
+                sample_rate_hz=self.sample_rate,
+                voice_name=""
+            )
+            
+            for response in responses:
+                if response.audio:
+                    audio_chunks.append(response.audio)
+            
+            return b''.join(audio_chunks)
+            
+        except Exception as e:
+            logger.error(f"Error in sync TTS synthesis for '{text}': {e}")
+            raise
+

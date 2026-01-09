@@ -435,6 +435,36 @@ See [HPA Design Analysis](HPA_DESIGN_ANALYSIS.md) for full autoscaling implement
 
 ---
 
+## Filler Audio Metrics
+
+The dashboard includes a **"🎙️ Filler Audio (Latency Masking)"** section to monitor how often filler audio masks slow responses.
+
+### Key Metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `voice_gateway_filler_sent_total` | Counter | Filler clips sent (labeled by phrase) |
+| `voice_gateway_filler_skipped_total` | Counter | Fillers skipped (response was fast) |
+| `voice_gateway_filler_cache_size_bytes` | Gauge | Pre-generated cache size in memory |
+
+### Dashboard Panels
+
+| Panel | Description | Alert Thresholds |
+|-------|-------------|------------------|
+| **Filler Rate/min** | Fillers sent per minute | 🟢 <5, 🟡 5-15, 🔴 >15 |
+| **Filler Sent (Total)** | Cumulative count | - |
+| **Cache Size** | Memory used by pre-generated fillers | - |
+| **Filler Rate %** | % of requests needing filler (>600ms) | 🟢 <30%, 🟡 30-60%, 🔴 >60% |
+| **Filler by Phrase** | Usage breakdown by phrase over time | - |
+
+### Interpreting Filler Metrics
+
+- **High Filler Rate (>60%)**: System is consistently slow. Investigate LLM TTFT.
+- **Low Filler Rate (<10%)**: System is fast enough. Consider lowering timeout.
+- **Uneven Phrase Distribution**: Expected due to random selection, but watch for one phrase dominating.
+
+---
+
 ## Token Usage & Optimization Metrics
 
 > **Source of Truth**: All token metrics come from **NIM only** (via ServiceMonitor `nim-llm-monitor`).
@@ -681,6 +711,60 @@ Total overhead per request: **< 20μs** (negligible vs 500ms+ E2E latency)
 
 ---
 
+## Changing LLM Models
+
+When switching to a different LLM model (e.g., from Qwen to Llama), update these configurations:
+
+### 1. Update Grafana Dashboard Variable
+
+The dashboard uses a configurable variable for LLM pod matching:
+
+1. Open Grafana dashboard "Voice Gateway - Scaling, GPU & Performance"
+2. Click the **Settings** gear icon (top right)
+3. Go to **Variables** → **llm_pod_pattern**
+4. Update the pattern to match your new LLM pod name, or select from presets:
+   - `qwen.*` - Qwen models
+   - `meta-llama.*|llama.*` - Llama models
+   - `mistral.*` - Mistral models
+   - `qwen.*|meta-llama.*|llama.*` - All common models (default)
+
+**Or** use the dropdown at the top of the dashboard to switch patterns on-the-fly.
+
+### 2. Update NIM ServiceMonitor
+
+The ServiceMonitor must match your LLM service labels:
+
+```bash
+# Check your LLM service labels
+kubectl get svc -n voice-workflow -l app.kubernetes.io/part-of=nim-service -o yaml | grep "app.kubernetes.io/name"
+
+# Update the ServiceMonitor selector to match
+kubectl edit servicemonitor -n prometheus nim-llm-monitor
+# Change: matchLabels.app.kubernetes.io/name to your model name
+# Example: qwen-2-5-7b-instruct or meta-llama3-8b-instruct
+```
+
+**Or** use a flexible selector that works for any LLM:
+```yaml
+selector:
+  matchLabels:
+    app.kubernetes.io/part-of: nim-service
+  matchExpressions:
+  - key: app.kubernetes.io/name
+    operator: NotIn
+    values: [asr-nim, tts-nim]
+```
+
+### Quick Reference: Model Change Checklist
+
+| Component | What to Update | Where |
+|-----------|---------------|-------|
+| **Grafana Dashboard** | `llm_pod_pattern` variable | Dashboard Settings → Variables |
+| **NIM ServiceMonitor** | `selector.matchLabels` | `kubectl edit servicemonitor -n prometheus nim-llm-monitor` |
+| **GPU Queries** | Automatic (uses variable) | No action needed |
+
+---
+
 ## Troubleshooting
 
 ### Dashboard shows blank/zero values for NIM token metrics
@@ -719,11 +803,40 @@ kubectl get servicemonitor -n prometheus nim-llm-monitor -o yaml | grep -A5 "lab
 
 **Check 2**: Verify service has matching labels
 ```bash
-kubectl get svc -n voice-workflow meta-llama3-8b-instruct --show-labels
-# Must have: app.kubernetes.io/name=meta-llama3-8b-instruct
+# List LLM services and their labels
+kubectl get svc -n voice-workflow -l app.kubernetes.io/part-of=nim-service --show-labels
+
+# The ServiceMonitor selector must match the LLM service name
+# If using qwen: app.kubernetes.io/name=qwen-2-5-7b-instruct
+# If using llama: app.kubernetes.io/name=meta-llama3-8b-instruct
 ```
 
 **Check 3**: Wait for Prometheus to reload config (~30-60 seconds)
+
+### GPU Utilization by Workload shows "No data"
+
+**Symptom**: GPU panels in Grafana show "No data":
+- GPU Utilization by Workload: No data
+- LLM GPU Temp: No data
+
+**Cause**: The dashboard `llm_pod_pattern` variable doesn't match your LLM pod name.
+
+**Solution**:
+1. Check your actual LLM pod name:
+   ```bash
+   kubectl get pods -n voice-workflow | grep -v "asr\|tts\|gateway\|redis"
+   ```
+
+2. Update the dashboard variable:
+   - Open dashboard Settings → Variables → `llm_pod_pattern`
+   - Set pattern to match your pod (e.g., `qwen.*` for Qwen models)
+   - Or use the dropdown at the top of the dashboard
+
+3. Verify the query returns data:
+   ```bash
+   kubectl port-forward -n prometheus svc/kube-prometheus-stack-prometheus 9090:9090 &
+   curl -s "localhost:9090/api/v1/query?query=DCGM_FI_DEV_GPU_UTIL{namespace=\"voice-workflow\"}" | jq '.data.result[].metric.pod'
+   ```
 
 ### PersistentVolumeClaim stuck in Pending on re-deployment
 

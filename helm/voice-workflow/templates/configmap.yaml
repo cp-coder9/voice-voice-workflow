@@ -35,4 +35,7 @@ data:
   REDIS_URI: {{ .Values.config.session.redisUri | quote }}
   SESSION_TIMEOUT_SECONDS: {{ .Values.config.session.timeoutSeconds | quote }}
   SESSION_MAX_TURNS: {{ .Values.config.session.maxTurns | quote }}
+  
+  # Barge-In Configuration (Hot-Cut Pattern) - v1.6.0
+  BARGE_IN_ENABLED: {{ .Values.config.bargeIn.enabled | quote }}
 

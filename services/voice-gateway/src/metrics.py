@@ -173,6 +173,27 @@ class VoiceGatewayMetrics:
         )
         
         # -------------------------------------------------------------------------
+        # Barge-In Metrics (Hot-Cut Pattern) - v1.6.0
+        # -------------------------------------------------------------------------
+        
+        self.barge_in_count = Counter(
+            'voice_gateway_barge_in_total',
+            'Total number of barge-in interruptions received from clients',
+        )
+        
+        self.barge_in_latency = Histogram(
+            'voice_gateway_barge_in_latency_seconds',
+            'Latency from client barge-in detection to server acknowledgment',
+            buckets=(0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5, 1.0),
+        )
+        
+        self.barge_in_preroll_bytes = Histogram(
+            'voice_gateway_barge_in_preroll_bytes',
+            'Size of pre-roll audio buffer in barge-in messages',
+            buckets=(1000, 5000, 10000, 20000, 50000, 100000),
+        )
+        
+        # -------------------------------------------------------------------------
         # Gauges
         # -------------------------------------------------------------------------
         

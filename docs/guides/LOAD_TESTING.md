@@ -2,31 +2,32 @@
 
 End-to-end load testing for the Voice Gateway pipeline.
 
-## Benchmark Results (January 2026 - v1.5.0 with Filler Audio)
+## Benchmark Results (January 10, 2026 - v1.6.0 with TTS NIM MIG)
 
 | Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |
 |----------|-------|----------|--------------|-----|-----|-----|------------|
-| Baseline | 1 | 5 | 100% | **138ms** | **288ms** | 288ms | 0.17 req/s |
-| Light | 5 | 99 | 100% | **259ms** | **487ms** | 622ms | 0.75 req/s |
-| Medium | 20 | 549 | 100% | **610ms** | **1,265ms** | 1,349ms | 1.62 req/s |
-| **Heavy** | 50 | 618 | 98.9% | **602ms** | **636ms** | **931ms** | 1.65 req/s |
+| Baseline | 1 | 5 | 100% | **180ms** | **316ms** | 316ms | 0.17 req/s |
+| Light | 5 | 105 | 100% | **235ms** | **399ms** | 445ms | 0.80 req/s |
+| Medium | 20 | 637 | 99.7% | **663ms** | **818ms** | 907ms | 1.88 req/s |
+| **Heavy** | 50 | 696 | 98.4% | **602ms** | **624ms** | **895ms** | 1.86 req/s |
 
 ### Comparison: With vs Without Filler Audio (Heavy Load - 50 Users)
 
-| Metric | v1.3.0 (No Filler) | v1.5.0 (With Filler) | **Improvement** |
+| Metric | v1.3.0 (No Filler) | v1.6.0 (With Filler) | **Improvement** |
 |--------|-------------------|---------------------|-----------------|
 | E2E P50 | 1,319ms | **602ms** | **-54%** ✅ |
-| E2E P95 | 1,844ms | **636ms** | **-66%** ✅ |
-| E2E P99 | 2,034ms | **931ms** | **-54%** ✅ |
+| E2E P95 | 1,844ms | **624ms** | **-66%** ✅ |
+| E2E P99 | 2,034ms | **895ms** | **-56%** ✅ |
 
 > 📊 **Detailed analysis**: See [LOAD_TEST_RESULTS.md](./LOAD_TEST_RESULTS.md) for component-level breakdown and interpretation.
 
-**Key Findings (v1.5.0):**
+**Key Findings (v1.6.0):**
 - ✅ **Filler audio reduces perceived latency by 54-66%** under heavy load
 - ✅ Users receive audio feedback within 600ms (filler timeout threshold)
 - ✅ Voice Clone Cache works perfectly (3 phrases, ~77KB, zero runtime inference)
-- ⚠️ Slight increase in timeout errors under extreme load (1.1%)
-- 📊 100% of heavy-load requests triggered filler audio (validates First-Chunk Timeout pattern)
+- ⚠️ 11 DEADLINE_EXCEEDED errors under heavy load (1.6%)
+- 📊 Filler audio triggered under load (validates First-Chunk Timeout pattern)
+- ✅ TTS NIM MIG configuration validated with new deployment
 
 ### Historical Results (v1.3.0 - December 2025)
 

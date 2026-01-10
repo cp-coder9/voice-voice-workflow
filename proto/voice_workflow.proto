@@ -12,7 +12,20 @@ message ClientMessage {
     VoiceConfig config = 1;
     bytes audio_chunk = 2;
     string text_input = 3; // For text-mode fallback
+    BargeInMessage barge_in = 4; // Hot-Cut interruption signal (v1.6.0)
   }
+}
+
+// Barge-In Message (v1.6.0)
+// Sent by client when user interrupts during TTS playback.
+// Contains pre-roll audio buffer so ASR doesn't miss the start of the interruption.
+message BargeInMessage {
+  // Pre-roll audio buffer (~500ms) captured before barge-in detection
+  // Ensures ASR receives "Wait, stop..." even though detection happens mid-word
+  bytes pre_roll_audio = 1;
+  
+  // Timestamp when client detected the interruption (for latency metrics)
+  int64 client_timestamp_ms = 2;
 }
 
 message VoiceConfig {
@@ -42,5 +55,6 @@ enum EventType {
   SPEAKING = 3;
   ERROR = 4;
   END_OF_TURN = 5;
+  INTERRUPTED = 6; // Response interrupted by user barge-in (v1.6.0)
 }
 

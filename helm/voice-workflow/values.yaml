@@ -171,6 +171,29 @@ config:
                                      # 5 turns ≈ 800 tokens, safe for 8K context
                                      # Token budget: ~10% of Qwen 2.5 7B context
 
+  # ---------------------------------------------------------------------------
+  # Barge-In Configuration (Hot-Cut Pattern) - v1.6.0
+  # ---------------------------------------------------------------------------
+  # Allows users to interrupt the assistant mid-response by speaking.
+  # Uses client-side adaptive VAD with pre-roll audio buffer.
+  # See: docs/guides/features/BARGE_IN_SUPPORT.md
+  #
+  # How it works:
+  #   1. Client monitors mic during TTS playback with adaptive VAD
+  #   2. VAD ignores background noise (fans) and short spikes (door slams)
+  #   3. On sustained speech detection (~100ms):
+  #      a. Client mutes speaker instantly (local feedback)
+  #      b. Client sends BargeInMessage with ~500ms pre-roll audio
+  #   4. Server cancels LLM/TTS, injects pre-roll into ASR
+  #   5. Server sends INTERRUPTED event, transitions to LISTENING
+  #
+  # Requirements:
+  #   - Works best with headphones (no echo from speakers)
+  #   - For speaker mode, see Echo Cancellation roadmap item
+  # ---------------------------------------------------------------------------
+  bargeIn:
+    enabled: true                 # Master switch for barge-in support
+
 # =============================================================================
 # GATEWAY SERVICE CONFIGURATION
 # =============================================================================
@@ -184,7 +207,7 @@ gateway:
   # When releasing: bump this tag + Chart.yaml + pyproject.toml together
   # Override at deploy: helm upgrade ... --set gateway.image=...:v1.4.0
   # ---------------------------------------------------------------------------
-  image: docker.io/sagdesai/voice-gateway:v1.5.0
+  image: docker.io/sagdesai/voice-gateway:v1.6.0
   imagePullPolicy: Always     # Always = pull latest (dev), IfNotPresent (prod)
   
   # ---------------------------------------------------------------------------

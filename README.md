@@ -3,7 +3,7 @@
 A scalable, low-latency Voice-to-Voice AI pipeline using NVIDIA NIMs on Kubernetes.
 
 [![Status](https://img.shields.io/badge/status-production-brightgreen)]()
-[![Version](https://img.shields.io/badge/version-1.5.0-blue)]()
+[![Version](https://img.shields.io/badge/version-1.6.0-blue)]()
 [![K8s](https://img.shields.io/badge/kubernetes-ready-blue)]()
 
 ## Overview
@@ -31,6 +31,7 @@ Real-time voice conversation system where users speak naturally and receive spok
 - **Full NIM Stack**: Parakeet 1.1B ASR + Magpie TTS + Qwen 2.5 7B LLM
 - **Conversation Memory**: Multi-turn context with Redis session store (v1.4.0)
 - **Filler Audio**: "Hmm...", "Let me think..." acknowledgment for slow responses (v1.5.0)
+- **Barge-In Support**: Interrupt assistant mid-response with adaptive VAD (v1.6.0)
 - **Multilingual**: 25 languages supported (ASR + TTS)
 - **Real-time Streaming**: gRPC bidirectional streaming for minimal latency
 - **Independent Scaling**: ASR, TTS, LLM scale independently
@@ -165,7 +166,8 @@ voice-voice-workflow/
 
 | Version | Description |
 |---------|-------------|
-| **v1.5.0** | Filler audio with First-Chunk Timeout pattern |
+| **v1.6.0** | Barge-in support with Hot-Cut pattern and adaptive VAD |
+| v1.5.0 | Filler audio with First-Chunk Timeout pattern |
 | v1.4.0 | Conversation memory with Redis session store |
 | v1.3.0 | Natural conversation system prompt |
 | v1.2.0 | Swap LLM to Qwen 2.5 7B Instruct |

@@ -1,54 +1,127 @@
 # Feature: Barge-In / Interruption Support
 
-**Status**: Planned  
-**Priority**: 🔴 Critical  
-**Effort**: 2-3 days  
-**Impact**: High (natural conversation flow)
+**Status**: ✅ Implemented  
+**Version**: 1.6.0  
+**Pattern**: Hot-Cut with Adaptive VAD  
+**Effort**: 2-3 days
 
-## Problem
+---
 
-Users cannot interrupt the assistant during long responses. They must wait for full TTS playback before speaking again. This breaks natural conversation flow where interruptions are common:
+## Overview
+
+Users can interrupt the assistant mid-response by speaking. The system provides:
+- **Instant feedback**: Speaker mutes locally within ~50ms
+- **Zero lost words**: Pre-roll buffer captures "Wait, stop..." before detection
+- **Noise immunity**: Adaptive VAD ignores fans, AC, door slams
+- **Seamless transition**: Pre-roll audio injected into ASR for uninterrupted transcription
+
+### The Problem (Before v1.6.0)
+
+Users could not interrupt the assistant during long responses. They had to wait for full TTS playback before speaking again. This breaks natural conversation flow where interruptions are common:
 
 - "Actually, never mind..."
 - "Wait, I meant..."
 - "Okay okay, I got it!"
 
-## Solution
+---
 
-Enable users to interrupt TTS playback by detecting voice during audio output, canceling the current response, and immediately transitioning to listening mode.
+## Architecture: Hot-Cut Pattern
 
-## Architecture
+The key insight: **Control belongs on the client**. The client decides when to interrupt, ensuring immediate feedback for the user.
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│                         Client                                │
-│                                                              │
-│   ┌─────────────┐    Detect speech    ┌────────────────┐    │
-│   │ Audio Output │◄──────────────────►│  VAD (Voice    │    │
-│   │   (Speaker)  │    during playback │  Activity Det) │    │
-│   └─────────────┘                     └───────┬────────┘    │
-│                                               │              │
-│                                    Send cancel_tts=true      │
-│                                               │              │
-└───────────────────────────────────────────────┼──────────────┘
-                                                │
-                                                ▼
-┌──────────────────────────────────────────────────────────────┐
-│                        Gateway                                │
-│                                                              │
-│   On cancel_tts:                                             │
-│   1. Cancel current TTS stream                               │
-│   2. Clear LLM buffer                                        │
-│   3. Transition to LISTENING state                           │
-│   4. Send LISTENING event to client                          │
-└──────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                              CLIENT                                           │
+│                                                                              │
+│   ┌────────────────┐     ┌─────────────────┐     ┌──────────────────┐        │
+│   │    Mic Input   │────▶│   Smart VAD     │────▶│  Circular Buffer │        │
+│   │   (16kHz PCM)  │     │ (Adaptive Floor)│     │   (~500ms)       │        │
+│   └────────────────┘     └────────┬────────┘     └────────┬─────────┘        │
+│                                   │                       │                  │
+│   ┌────────────────┐              │ Trigger               │ Pre-roll         │
+│   │  TTS Playback  │◀─────────────┤                       │                  │
+│   │   (Speaker)    │    Mute      │                       │                  │
+│   └────────────────┘              ▼                       ▼                  │
+│                          ┌─────────────────────────────────────┐             │
+│                          │      BargeInMessage                 │             │
+│                          │  { pre_roll_audio: bytes }          │─────────────┼──▶
+│                          └─────────────────────────────────────┘             │
+└──────────────────────────────────────────────────────────────────────────────┘
+                                        │
+                                        │ gRPC
+                                        ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                              SERVER (Gateway)                                 │
+│                                                                              │
+│   On BargeInMessage:                                                         │
+│     1. Cancel producer task (LLM → TTS)                                      │
+│     2. Flush audio queue                                                     │
+│     3. Save partial response "[interrupted]" to session                      │
+│     4. Send INTERRUPTED event                                                │
+│     5. Inject pre-roll audio into ASR input queue                            │
+│     6. Send LISTENING event                                                  │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-## Implementation
+### Why "Hot-Cut"?
 
-### 1. Proto Changes
+Unlike traditional approaches that send a simple "cancel" signal, our Hot-Cut pattern:
 
-**File**: `proto/voice_workflow.proto`
+1. **Buffers continuously**: Circular buffer keeps last ~500ms of audio
+2. **Triggers on sustained speech**: Ignores transients (door slams, coughs)
+3. **Sends pre-roll**: Server receives audio from *before* detection
+4. **Injects into ASR**: No words are lost, even "Wait, st—" is captured
+
+---
+
+## Adaptive VAD Algorithm
+
+The Smart VAD tracks background noise and requires sustained speech to trigger:
+
+```python
+# Adaptive noise floor (slowly tracks ambient noise like fans)
+noise_floor = (noise_floor * 0.95) + (current_rms * 0.05)
+
+# Dynamic threshold rises with noise
+threshold = noise_floor + SPEECH_THRESHOLD_OFFSET  # Default: 500
+
+# Only triggers on sustained speech
+if rms > threshold:
+    speech_frames += 1
+    if speech_frames >= MIN_SPEECH_FRAMES:  # Default: 3 (~60ms)
+        trigger_barge_in()
+else:
+    speech_frames = 0  # Reset on silence
+```
+
+### Why This Works
+
+| Scenario | VAD Behavior |
+|----------|--------------|
+| **Fan running** | `noise_floor` adapts upward; threshold rises; no trigger |
+| **Door slam** | Single spike; `speech_frames` resets to 0; no trigger |
+| **User: "Wait..."** | Sustained above threshold; `speech_frames` reaches 3; **TRIGGER** |
+
+### Tuning Notes (v1.6.0)
+
+During real-world testing, we found the original settings (threshold offset=800, frames=5) were **too conservative**:
+- Speech RMS would barely exceed threshold (e.g., 1421 vs threshold 1410)
+- Counter would reach 1-2 frames then reset before hitting 5
+
+**Adjusted settings for better responsiveness:**
+
+| Parameter | Original | Tuned | Reason |
+|-----------|----------|-------|--------|
+| `SPEECH_THRESHOLD_OFFSET` | 800 | **500** | Lower threshold = easier to trigger |
+| `MIN_SPEECH_FRAMES` | 5 (~100ms) | **3 (~60ms)** | Faster response time |
+
+> **Tip**: If barge-in triggers too easily (false positives), increase these values. If it's hard to trigger, decrease them. The optimal values depend on your microphone quality and environment.
+
+---
+
+## Protocol Changes
+
+### Proto Definition (`voice_workflow.proto`)
 
 ```protobuf
 message ClientMessage {
@@ -56,211 +129,314 @@ message ClientMessage {
     VoiceConfig config = 1;
     bytes audio_chunk = 2;
     string text_input = 3;
-    bool cancel_tts = 4;  // NEW: Interrupt/barge-in signal
+    BargeInMessage barge_in = 4;  // Hot-Cut interruption signal
   }
 }
 
-// Add new event type
+message BargeInMessage {
+  bytes pre_roll_audio = 1;      // ~500ms buffered audio
+  int64 client_timestamp_ms = 2; // For latency metrics
+}
+
 enum EventType {
-  EVENT_UNSPECIFIED = 0;
-  LISTENING = 1;
-  PROCESSING = 2;
-  SPEAKING = 3;
-  ERROR = 4;
-  END_OF_TURN = 5;
-  INTERRUPTED = 6;  // NEW: Response was interrupted
+  // ... existing types ...
+  INTERRUPTED = 6;  // Response was interrupted by user
 }
 ```
 
-Regenerate proto:
-```bash
-cd services/voice-gateway
-python -m grpc_tools.protoc -I../../proto --python_out=src --grpc_python_out=src ../../proto/voice_workflow.proto
-```
-
-### 2. Gateway: Handle cancel signal
-
-**File**: `services/voice-gateway/src/main.py`
-
-```python
-class VoiceGatewayServicer:
-    async def StreamAudio(self, request_iterator, context):
-        # ... existing setup ...
-        
-        # Add cancellation flag
-        cancel_requested = asyncio.Event()
-        
-        async def input_processor():
-            """Reads from gRPC stream and handles cancel signals."""
-            try:
-                async for request in request_iterator:
-                    # Check for cancel signal
-                    if request.HasField('cancel_tts') and request.cancel_tts:
-                        logger.info("Barge-in: Cancel requested by client")
-                        cancel_requested.set()
-                    else:
-                        await input_queue.put(request)
-            finally:
-                await input_queue.put(None)
-        
-        # ... in the TTS streaming section ...
-        async for audio_chunk in tts_stream:
-            # Check if client requested cancellation
-            if cancel_requested.is_set():
-                logger.info("Barge-in: Cancelling TTS stream")
-                cancel_requested.clear()
-                
-                # Notify client of interruption
-                yield voice_workflow_pb2.ServerMessage(
-                    event=voice_workflow_pb2.ServerEvent(
-                        type=voice_workflow_pb2.INTERRUPTED,
-                        message="Response interrupted"
-                    )
-                )
-                
-                # Transition to listening
-                yield voice_workflow_pb2.ServerMessage(
-                    event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.LISTENING)
-                )
-                break  # Exit TTS loop
-            
-            yield voice_workflow_pb2.ServerMessage(audio_chunk=audio_chunk)
-```
-
-### 3. Client: VAD during playback
-
-**File**: `services/voice-gateway/tests/test_mic_client_v2.py`
-
-```python
-import webrtcvad  # or use simple energy-based detection
-
-class VoiceClient:
-    def __init__(self):
-        self.vad = webrtcvad.Vad(2)  # Aggressiveness 0-3
-        self.is_speaking_response = False
-    
-    def detect_speech_during_playback(self, mic_audio: bytes) -> bool:
-        """Check if user is speaking while TTS is playing."""
-        if not self.is_speaking_response:
-            return False
-        
-        # Simple energy-based VAD
-        import audioop
-        rms = audioop.rms(mic_audio, 2)  # 2 bytes per sample (int16)
-        
-        # Threshold tuned for typical mic input
-        # Higher = less sensitive, lower = more sensitive
-        return rms > 1000
-    
-    async def run(self):
-        # ... in response handling ...
-        
-        elif response.HasField('audio_chunk'):
-            self.is_speaking_response = True
-            self.output_stream.write(response.audio_chunk)
-            
-            # Concurrently check mic for barge-in
-            # (This needs to run in parallel with audio playback)
-        
-        elif response.HasField('event'):
-            if event_type in [LISTENING, END_OF_TURN, INTERRUPTED]:
-                self.is_speaking_response = False
-```
-
-### 4. Client: Send cancel signal
-
-```python
-async def monitor_for_bargein(self, stub, cancel_func):
-    """Monitor mic during TTS playback for barge-in."""
-    while self.is_speaking_response:
-        # Read mic in non-blocking way
-        mic_data = await self.read_mic_async()
-        
-        if self.detect_speech_during_playback(mic_data):
-            logger.info("Barge-in detected! Sending cancel signal.")
-            
-            # Stop local audio playback immediately
-            self.stop_audio_playback()
-            
-            # Send cancel to server
-            await cancel_func()
-            break
-        
-        await asyncio.sleep(0.05)  # Check every 50ms
-```
-
-## VAD Options
-
-### Option A: WebRTC VAD (Recommended)
-```bash
-pip install webrtcvad
-```
-
-```python
-import webrtcvad
-vad = webrtcvad.Vad(2)  # 0=least aggressive, 3=most aggressive
-
-# Requires specific frame sizes: 10, 20, or 30 ms
-frame_duration_ms = 20
-frame_size = int(16000 * frame_duration_ms / 1000) * 2  # bytes
-
-is_speech = vad.is_speech(frame, 16000)
-```
-
-### Option B: Simple Energy Detection
-```python
-import audioop
-
-def is_speech_energy(audio_chunk: bytes, threshold: int = 500) -> bool:
-    rms = audioop.rms(audio_chunk, 2)
-    return rms > threshold
-```
-
-### Option C: Silero VAD (Most Accurate)
-```python
-# Requires torch, heavier but more accurate
-import torch
-model, utils = torch.hub.load('snakers4/silero-vad', 'silero_vad')
-```
-
-## Edge Cases
-
-1. **Echo from speakers**: If user uses speakers (not headphones), mic picks up TTS audio.
-   - Solution: Require headphones, or implement AEC (separate feature)
-   - Workaround: Higher VAD threshold during playback
-
-2. **False positives**: Background noise triggers barge-in
-   - Solution: Require sustained speech (e.g., 200ms continuous)
-
-3. **Network latency**: Cancel arrives after TTS already sent
-   - Solution: Client-side audio buffer, stop playback locally first
+---
 
 ## Configuration
 
+### Server Configuration (Helm)
+
 ```yaml
-data:
-  ENABLE_BARGE_IN: "true"
-  BARGE_IN_VAD_THRESHOLD: "1000"
-  BARGE_IN_MIN_DURATION_MS: "200"  # Require sustained speech
+# values.yaml
+config:
+  bargeIn:
+    enabled: true    # Master switch for barge-in support
 ```
 
-## Files to Modify
+### Environment Variable
 
-- `proto/voice_workflow.proto` - Add `cancel_tts` field
-- `services/voice-gateway/src/main.py` - Handle cancel signal
-- `services/voice-gateway/tests/test_mic_client_v2.py` - Add VAD and cancel logic
-- `services/voice-gateway/pyproject.toml` - Add `webrtcvad` dependency
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `BARGE_IN_ENABLED` | `true` | Enable/disable barge-in handling on server |
+
+### Client Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `PREROLL_BUFFER_SIZE` | 15 chunks | ~500ms of buffered audio |
+| `INITIAL_NOISE_FLOOR` | 500 | Starting RMS estimate |
+| `NOISE_FLOOR_ALPHA` | 0.95 | Noise floor adaptation rate (higher = slower) |
+| `SPEECH_THRESHOLD_OFFSET` | **500** | RMS offset above noise floor (lowered in v1.6.0) |
+| `MIN_SPEECH_FRAMES` | **3** | ~60ms sustained speech required (lowered in v1.6.0) |
+
+---
+
+## Metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `voice_gateway_barge_in_total` | Counter | Total barge-in events received |
+| `voice_gateway_barge_in_latency_seconds` | Histogram | Client detection → server ack latency |
+| `voice_gateway_barge_in_preroll_bytes` | Histogram | Pre-roll buffer sizes |
+
+### Grafana Queries
+
+```promql
+# Barge-in rate per minute
+rate(voice_gateway_barge_in_total[1m]) * 60
+
+# Average barge-in latency
+histogram_quantile(0.50, rate(voice_gateway_barge_in_latency_seconds_bucket[5m]))
+
+# Barge-in as % of total requests
+sum(rate(voice_gateway_barge_in_total[5m])) / 
+sum(rate(voice_gateway_requests_total[5m])) * 100
+```
+
+---
+
+## Session Handling
+
+When a barge-in occurs, the partial response is saved to the session with an `[interrupted]` suffix:
+
+```
+Session State:
+  Turn 1: User: "Tell me about Paris"
+          Assistant: "Paris is the capital of France. It's known for the Eiff [interrupted]"
+  Turn 2: User: "Actually, tell me about Berlin instead"
+          Assistant: "Berlin is the capital of Germany..."
+```
+
+This preserves context even when conversations are interrupted.
+
+---
 
 ## Testing
 
-1. Start conversation, during long response, speak "stop"
-2. Verify TTS stops within ~200ms
-3. Verify system transitions to LISTENING
-4. Verify new speech is processed correctly
-5. Test with headphones (no echo) vs speakers (with echo)
+### Manual Testing
+
+1. **Basic interrupt**: Start long response, say "stop" mid-sentence
+   - Expected: TTS stops within ~200ms, new speech processed
+
+2. **Noise immunity**: Run fan near mic during TTS playback
+   - Expected: No false triggers
+
+3. **Spike immunity**: Clap hands or close door during TTS
+   - Expected: No trigger (resets quickly)
+
+4. **Word capture**: Say "Wait, I meant..." during TTS
+   - Expected: ASR transcribes full phrase including "Wait"
+
+5. **Session persistence**: Interrupt, then ask follow-up
+   - Expected: Context preserved, partial response in history
+
+### Test Commands
+
+```bash
+# Normal mode with barge-in
+uv run test_mic_client_v2.py
+
+# Debug mode (shows VAD events)
+uv run test_mic_client_v2.py --debug
+
+# Disable barge-in (for comparison)
+uv run test_mic_client_v2.py --no-barge-in
+```
+
+---
+
+## Behavior Summary
+
+| Event | System Reaction |
+|-------|-----------------|
+| **Fan Noise** | **Ignored.** (Client `noise_floor` adapts up; threshold rises) |
+| **Door Slam** | **Ignored.** (Client `speech_frames` counter resets before reaching 5) |
+| **User: "Wait..."** | **Buffered.** (Saved in `pre_roll_buffer`) |
+| **User: "...Stop"** | **Triggered.** (`speech_frames` > 5). Client mutes speaker. Sends pre-roll to server. |
+| **Server** | Cancels LLM/TTS. Feeds pre-roll to ASR. Sends INTERRUPTED → LISTENING. |
+
+---
+
+## Limitations
+
+| Limitation | Workaround | Future Fix |
+|------------|------------|------------|
+| **Echo with speakers** | Use headphones | WebRTC AEC (Echo Cancellation) |
+| **Client must implement VAD** | Reference implementation provided | Server-side full-duplex (long-term) |
+| **~100-200ms detection latency** | Acceptable for natural conversation | - |
+
+---
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| `proto/voice_workflow.proto` | Added `BargeInMessage`, `INTERRUPTED` event |
+| `services/voice-gateway/src/main.py` | Handle barge-in, cancel producer, inject pre-roll |
+| `services/voice-gateway/src/metrics.py` | Added barge-in metrics |
+| `services/voice-gateway/tests/test_mic_client_v2.py` | Added SmartVAD, circular buffer, trigger logic |
+| `helm/voice-workflow/values.yaml` | Added `config.bargeIn` section |
+| `helm/voice-workflow/templates/configmap.yaml` | Added `BARGE_IN_ENABLED` env var |
+
+---
+
+## Deploying as a Phone Caller Service
+
+When deploying this voice workflow as a **phone/IVR service**, additional considerations apply:
+
+### Architecture for Telephony Integration
+
+```
+┌─────────────────┐     ┌──────────────────┐     ┌─────────────────────────┐
+│   PSTN / SIP    │────▶│  Telephony       │────▶│   Voice Gateway         │
+│   Phone Call    │     │  Gateway         │     │   (This Service)        │
+│                 │◀────│  (Twilio/Vonage) │◀────│                         │
+└─────────────────┘     └──────────────────┘     └─────────────────────────┘
+```
+
+### Telephony Gateway Options
+
+| Provider | Protocol | Features | Notes |
+|----------|----------|----------|-------|
+| **Twilio** | WebSocket / SIP | Media Streams, TTS, ASR | Most mature, easy integration |
+| **Vonage (Nexmo)** | WebSocket | Voice API, custom ASR | Good international coverage |
+| **Amazon Connect** | WebSocket | Contact Center features | Best for AWS environments |
+| **FreeSWITCH** | SIP / ESL | Open-source, full control | Self-hosted option |
+| **Asterisk** | SIP / AMI | Open-source PBX | Legacy but widely deployed |
+
+### Implementation Approach
+
+1. **WebSocket Bridge**: Most telephony providers offer WebSocket media streams
+   ```
+   Phone ──▶ Twilio ──▶ WebSocket ──▶ Your Bridge ──▶ gRPC ──▶ Voice Gateway
+   ```
+
+2. **Bridge Service Responsibilities**:
+   - Convert telephony audio format (µ-law/A-law 8kHz) → PCM 16kHz
+   - Handle call lifecycle (answer, hangup, DTMF)
+   - Implement client-side VAD and barge-in logic
+   - Buffer pre-roll audio for barge-in
+
+3. **Audio Format Conversion**:
+   ```python
+   # Phone typically uses 8kHz µ-law, we need 16kHz PCM
+   import audioop
+   
+   # Upsample from 8kHz to 16kHz
+   pcm_16k = audioop.ratecv(pcm_8k, 2, 1, 8000, 16000, None)[0]
+   
+   # Convert µ-law to PCM if needed
+   pcm = audioop.ulaw2lin(ulaw_data, 2)
+   ```
+
+### Telephony-Specific VAD Tuning
+
+Phone audio is different from microphone audio:
+- **Lower quality**: 8kHz vs 16kHz sample rate
+- **More compression**: µ-law/A-law codecs
+- **Background noise**: Cell/landline noise patterns differ from room noise
+
+**Recommended phone settings:**
+
+```python
+# For telephony - more aggressive detection
+SPEECH_THRESHOLD_OFFSET = 400   # Lower (phone audio is quieter)
+MIN_SPEECH_FRAMES = 2           # Faster (phone latency is already high)
+NOISE_FLOOR_ALPHA = 0.90        # Adapt faster to phone noise
+```
+
+### Example: Twilio Media Streams Integration
+
+```python
+# WebSocket handler for Twilio Media Streams
+async def handle_twilio_websocket(websocket):
+    voice_client = VoiceGatewayClient()
+    
+    async for message in websocket:
+        data = json.loads(message)
+        
+        if data['event'] == 'media':
+            # Twilio sends base64 µ-law audio
+            audio = base64.b64decode(data['media']['payload'])
+            
+            # Convert µ-law to PCM, upsample to 16kHz
+            pcm = audioop.ulaw2lin(audio, 2)
+            pcm_16k = audioop.ratecv(pcm, 2, 1, 8000, 16000, None)[0]
+            
+            # Add to pre-roll buffer (for barge-in)
+            preroll_buffer.append(pcm_16k)
+            
+            # Check VAD during TTS playback
+            if is_playing_tts and vad.process(pcm_16k):
+                await voice_client.send_barge_in(preroll_buffer)
+            else:
+                await voice_client.send_audio(pcm_16k)
+        
+        elif data['event'] == 'start':
+            # New call started
+            await voice_client.send_config(session_id=data['start']['callSid'])
+```
+
+### Latency Considerations
+
+Phone services have strict latency requirements:
+
+| Component | Target | Notes |
+|-----------|--------|-------|
+| Network (caller → Twilio) | ~50-100ms | Carrier dependent |
+| Twilio → Your service | ~20-50ms | Use same region |
+| ASR processing | ~100-300ms | Stream for lower latency |
+| LLM generation | ~200-500ms | Use faster models for IVR |
+| TTS synthesis | ~100-200ms | Stream first chunk fast |
+| **Total round-trip** | **<1 second** | Target for natural feel |
+
+### Phone-Specific Features to Consider
+
+1. **DTMF Detection**: Handle keypad input alongside voice
+2. **Call Recording**: Log conversations for quality/compliance
+3. **Transfer/Hold**: Integrate with existing PBX systems
+4. **Voicemail Detection**: Skip if answered by machine
+5. **Caller ID**: Use for session identification
+6. **Timeout Handling**: Graceful handling when user doesn't respond
+
+### Scaling for Production Phone Service
+
+```yaml
+# High-availability deployment for phone service
+apiVersion: apps/v1
+kind: Deployment
+spec:
+  replicas: 3  # Minimum for phone service reliability
+  template:
+    spec:
+      containers:
+      - name: voice-gateway
+        resources:
+          requests:
+            cpu: "500m"
+            memory: "512Mi"
+          limits:
+            cpu: "2"
+            memory: "2Gi"
+      affinity:
+        podAntiAffinity:  # Spread across nodes
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app: voice-gateway
+            topologyKey: "kubernetes.io/hostname"
+```
+
+---
 
 ## Related
 
-- [Echo Cancellation](../ROADMAP.md#issue-1-echofeedback-loop-speaker-mode) - Required for speaker mode
-- [Full-Duplex Architecture](FULL_DUPLEX_ARCHITECTURE.md) - Advanced version
+- [Filler Audio](FILLER_AUDIO_ACKNOWLEDGMENT.md) - Works alongside barge-in (filler can also be interrupted)
+- [Echo Cancellation](../../ROADMAP.md) - Future: Enable speaker mode without feedback loops
+- [Full-Duplex Architecture](../../ROADMAP.md) - Future: Listen while speaking
+- [Voice UX Best Practices](../VOICE_UX_BEST_PRACTICES.md) - Overall voice design guidelines
 

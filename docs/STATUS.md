@@ -1,7 +1,7 @@
 # Project Status
 
-> **Last Updated**: 2026-01-09  
-> **Current Version**: 1.5.0
+> **Last Updated**: 2026-01-10  
+> **Current Version**: 1.6.0
 
 Quick reference for what's deployed, what's working, and known limitations.
 
@@ -123,13 +123,16 @@ Tested 2026-01-04 with load testing framework.
 
 **Future Fix**: WebRTC AEC or platform-native echo cancellation.
 
-### Issue 2: No Barge-In Support
+### ~~Issue 2: No Barge-In Support~~ ✅ FIXED in v1.6.0
 
-**Problem**: Can't interrupt assistant during long responses.
+**Fixed**: Hot-Cut barge-in implemented with adaptive VAD and pre-roll buffer. See [Barge-In Support](guides/features/BARGE_IN_SUPPORT.md).
 
-**Workaround**: Wait for response to complete.
+Users can now speak "Wait, stop..." to interrupt long responses:
+- Speaker mutes instantly (~50ms local feedback)
+- Pre-roll audio buffer ensures no words are lost
+- Adaptive VAD ignores background noise (fans) and transients (door slams)
 
-**Future Fix**: [Barge-In Support](guides/features/BARGE_IN_SUPPORT.md) planned.
+**Limitation**: Works best with headphones (echo issue with speakers).
 
 ### Issue 3: Half-Duplex Architecture
 

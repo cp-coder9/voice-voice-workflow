@@ -5,8 +5,8 @@ type: application
 
 # All versions are UNIFIED - one version for entire repo
 # Bump all together: Chart, appVersion, image tag, pyproject.toml
-version: 1.5.0
-appVersion: "1.5.0"
+version: 1.6.0
+appVersion: "1.6.0"
 # Dependencies removed as we manage Riva externally
 # dependencies:
 #   - name: riva-server

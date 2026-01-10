@@ -1,7 +1,7 @@
 # Load Test Results & Analysis
 
-**Latest Test Date**: January 9, 2026 (v1.5.0 with Filler Audio)  
-**Test Environment**: Kubernetes cluster with Voice Gateway, ASR NIM (Parakeet 1.1B), TTS NIM (Magpie), Qwen 2.5 7B NIM
+**Latest Test Date**: January 10, 2026 (v1.6.0 with TTS NIM MIG)  
+**Test Environment**: Kubernetes cluster with Voice Gateway, ASR NIM (Parakeet 1.1B), TTS NIM (Magpie) with MIG, Qwen 2.5 7B NIM
 
 > **Note**: Results prior to v1.0.0 were measured with Riva SDK (Parakeet 600M + FastPitch). Current NIM-based stack may show different characteristics.  
 **Audio Files**: 3 test files (4.77s, 4.83s, 5.54s) at 16kHz
@@ -10,7 +10,37 @@
 
 ## Executive Summary
 
-### v1.5.0 Results (January 2026) - With Filler Audio
+### v1.6.0 Results (January 10, 2026) - TTS NIM MIG Configuration
+
+| Metric | Baseline | Light | Medium | Heavy |
+|--------|----------|-------|--------|-------|
+| **Users** | 1 | 5 | 20 | 50 |
+| **Success Rate** | 100% ✅ | 100% ✅ | 99.7% ✅ | 98.4% ✅ |
+| **Total Requests** | 5 | 105 | 637 | 696 |
+| **Throughput** | 0.17 | 0.80 | 1.88 | 1.86 |
+| **E2E P50** | **180ms** | **235ms** | **663ms** | **602ms** |
+| **E2E P95** | **316ms** | **399ms** | **818ms** | **624ms** |
+| **E2E P99** | **316ms** | **445ms** | **907ms** | **895ms** |
+
+### Comparison: v1.3.0 (Without Filler) vs v1.6.0 (With Filler + MIG)
+
+| Metric | v1.3.0 Heavy | v1.6.0 Heavy | **Improvement** |
+|--------|-------------|--------------|-----------------|
+| **E2E P50** | 1,319ms | 602ms | **-54%** ✅ |
+| **E2E P95** | 1,844ms | 624ms | **-66%** ✅ |
+| **E2E P99** | 2,034ms | 895ms | **-56%** ✅ |
+| **Success Rate** | 100% | 98.4% | -1.6% |
+
+### Key Findings (v1.6.0)
+
+1. ✅ **Filler audio dramatically improves perceived latency** - 54-66% reduction in E2E metrics
+2. ✅ **Users receive audio feedback within 600ms** even when actual response takes 5-6s
+3. ✅ **Voice Clone Cache works perfectly** - 3 phrases cached at startup (~77KB total)
+4. ⚠️ **Slight increase in timeout errors under heavy load** - 11 DEADLINE_EXCEEDED errors (1.6%)
+5. 📊 **Filler triggered under heavy load** - validates the First-Chunk Timeout pattern
+6. ✅ **TTS NIM MIG configuration validated** - new deployment working correctly
+
+### v1.5.0 Results (January 9, 2026) - With Filler Audio
 
 | Metric | Baseline | Light | Medium | Heavy |
 |--------|----------|-------|--------|-------|
@@ -22,22 +52,94 @@
 | **E2E P95** | **288ms** | **487ms** | **1,265ms** | **636ms** |
 | **E2E P99** | **288ms** | **622ms** | **1,349ms** | **931ms** |
 
-### Comparison: v1.3.0 (Without Filler) vs v1.5.0 (With Filler)
+---
 
-| Metric | v1.3.0 Heavy | v1.5.0 Heavy | **Improvement** |
-|--------|-------------|--------------|-----------------|
-| **E2E P50** | 1,319ms | 602ms | **-54%** ✅ |
-| **E2E P95** | 1,844ms | 636ms | **-66%** ✅ |
-| **E2E P99** | 2,034ms | 931ms | **-54%** ✅ |
-| **Success Rate** | 100% | 98.9% | -1.1% |
+## v1.6.0 Detailed Test Results (January 10, 2026)
 
-### Key Findings (v1.5.0)
+### 1. Baseline Test (1 User)
 
-1. ✅ **Filler audio dramatically improves perceived latency** - 54-66% reduction in E2E metrics
-2. ✅ **Users receive audio feedback within 600ms** even when actual response takes 5-6s
-3. ✅ **Voice Clone Cache works perfectly** - 3 phrases cached at startup (~77KB total)
-4. ⚠️ **Slight increase in timeout errors under heavy load** - 7 DEADLINE_EXCEEDED errors (1.1%)
-5. 📊 **Filler triggered on 100% of heavy-load requests** - validates the First-Chunk Timeout pattern
+**Configuration**: 1 user, 30s hold, 5 requests
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 180ms | 316ms | 316ms | 316ms |
+| ASR | 516ms | 700ms | 700ms | 700ms |
+| LLM TTFT | 42ms | 42ms | 42ms | 42ms |
+| LLM Total | 315ms | 8,323ms | 8,323ms | 8,323ms |
+| TTS | 150ms | 274ms | 274ms | 274ms |
+| **Total Duration** | 1,122ms | 9,262ms | 9,262ms | 9,262ms |
+
+**Interpretation**:
+- Excellent baseline latency - E2E P50 of 180ms
+- ASR consistently ~500-700ms for 4-5s audio files
+- LLM TTFT very fast at 42ms (model responding immediately)
+
+---
+
+### 2. Light Load Test (5 Users)
+
+**Configuration**: 5 users, 10s ramp, 120s hold, 5s ramp-down
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 235ms | 399ms | 445ms | 456ms |
+| ASR | 789ms | 2,170ms | 2,504ms | 2,642ms |
+| LLM TTFT | 49ms | 69ms | 83ms | 129ms |
+| LLM Total | 416ms | 10,212ms | 10,958ms | 13,108ms |
+| TTS | 206ms | 344ms | 397ms | 399ms |
+| **Total Duration** | 1,586ms | 11,614ms | 12,482ms | 14,102ms |
+
+**Interpretation**:
+- ✅ E2E latency nearly identical to baseline (235ms vs 180ms P50)
+- ✅ System handles 5 concurrent users with minimal degradation
+- Slight increase in ASR P95 due to concurrent processing
+
+---
+
+### 3. Medium Load Test (20 Users)
+
+**Configuration**: 20 users, 30s ramp, 300s hold, 10s ramp-down
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | 663ms | 818ms | 907ms | 1,134ms |
+| ASR | 1,529ms | 3,040ms | 14,686ms | 15,850ms |
+| LLM TTFT | 62ms | 176ms | 272ms | 656ms |
+| LLM Total | 1,129ms | 15,559ms | 31,162ms | 48,707ms |
+| TTS | 627ms | 702ms | 744ms | 789ms |
+| **Total Duration** | 4,299ms | 18,443ms | 32,046ms | 51,047ms |
+
+**Interpretation**:
+- 2 DEADLINE_EXCEEDED errors (0.3% failure rate)
+- E2E P50 increases to 663ms - filler audio kicks in
+- ASR P99 shows significant tail latency (14.7s)
+- LLM queuing beginning to impact response times
+
+---
+
+### 4. Heavy Load Test (50 Users) ⭐
+
+**Configuration**: 50 users, 60s ramp, 300s hold, 15s ramp-down
+
+| Component | P50 | P95 | P99 | Max |
+|-----------|-----|-----|-----|-----|
+| **E2E Latency** | **602ms** | **624ms** | **895ms** | 1,125ms |
+| ASR | 3,775ms | 11,613ms | 12,200ms | 12,853ms |
+| LLM TTFT | 1,893ms | 2,663ms | 2,916ms | 3,061ms |
+| LLM Total | 5,482ms | 38,663ms | 40,275ms | 41,936ms |
+| TTS | -1,642ms* | 368ms | 666ms | 696ms |
+| **Total Duration** | 18,455ms | 45,165ms | 46,919ms | 48,770ms |
+
+*Negative TTS values indicate filler audio was sent before actual TTS chunk (First-Chunk Timeout pattern working)
+
+**Interpretation**:
+- 11 DEADLINE_EXCEEDED errors (1.6% failure rate)
+- ✅ **Filler audio masking latency effectively** - E2E P50 remains at 602ms despite actual processing taking 18+ seconds
+- ASR P50 jumps to 3.8s due to GPU contention
+- LLM TTFT shows significant queuing (1.9s P50)
+- **Verdict**: System maintains sub-second perceived latency despite heavy load
+
+**Key Insight**: The E2E latency represents **perceived** latency (time to first audio response). Under heavy load, users receive filler audio ("Hmm...", "Let me think...") within 600ms, then actual response streams in. This explains why E2E P50 stays flat at 602ms even as actual processing time increases to 18+ seconds.
 
 ---
 
@@ -519,7 +621,13 @@ During the heavy load test:
 
 Results files saved in `/services/voice-gateway/tests/load/`:
 
-**v1.5.0 (January 2026 - with Filler Audio)**:
+**v1.6.0 (January 10, 2026 - TTS NIM MIG)**:
+- `baseline_jan10.json`
+- `light_jan10.json`
+- `medium_jan10.json`
+- `heavy_jan10.json`
+
+**v1.5.0 (January 9, 2026 - with Filler Audio)**:
 - `baseline_v1.5.0.json`
 - `light_v1.5.0.json`
 - `medium_v1.5.0.json`
@@ -550,5 +658,5 @@ Based on these results, the following tests are recommended (see [ROADMAP.md](..
 
 ---
 
-*Last updated: January 9, 2026*
+*Last updated: January 10, 2026*
 

@@ -23,6 +23,68 @@ When releasing a new version, update **all 4 locations**:
 
 ---
 
+## [1.6.0] - 2026-01-10
+
+**Barge-In Support** - Interrupt assistant mid-response using Hot-Cut pattern with adaptive VAD.
+
+### Added
+- **Barge-In Support** ([Feature Doc](docs/guides/features/BARGE_IN_SUPPORT.md))
+  - Hot-Cut architecture: Client-side control for instant feedback
+  - Adaptive VAD: Ignores background noise (fans) and transients (door slams)
+  - Pre-roll buffer: ~500ms circular buffer ensures no words are lost
+  - Session persistence: Partial responses saved with `[interrupted]` suffix
+  - New proto message: `BargeInMessage` with `pre_roll_audio` field
+  - New event type: `INTERRUPTED` for clean state transitions
+
+- **New Metrics**
+  - `voice_gateway_barge_in_total` - Total barge-in events
+  - `voice_gateway_barge_in_latency_seconds` - Detection-to-ack latency
+  - `voice_gateway_barge_in_preroll_bytes` - Pre-roll buffer sizes
+
+### Changed
+- **Gateway Pipeline**: Added barge-in event handling in consumer loop
+  - Checks for barge-in with highest priority (before audio processing)
+  - Cancels producer task and drains audio queue on interrupt
+  - Injects pre-roll audio into ASR input queue
+- **Proto**: Extended `ClientMessage` with `barge_in` field
+- **Proto**: Added `INTERRUPTED = 6` to `EventType` enum
+
+### Configuration
+```yaml
+config:
+  bargeIn:
+    enabled: true    # Master switch
+```
+
+### Client Implementation (Reference)
+```python
+# Adaptive VAD that ignores noise
+noise_floor = (noise_floor * 0.95) + (rms * 0.05)
+threshold = noise_floor + 800
+
+# Trigger on sustained speech (~100ms)
+if rms > threshold:
+    speech_frames += 1
+    if speech_frames >= 5:
+        trigger_barge_in()
+```
+
+### How It Works
+```
+User speaks during TTS → Client VAD detects → Mute speaker (instant)
+                                            → Send BargeInMessage with pre-roll
+                                            → Server cancels LLM/TTS
+                                            → Server injects pre-roll to ASR
+                                            → Server sends INTERRUPTED → LISTENING
+                                            → ASR processes new speech
+```
+
+### Limitations
+- Works best with headphones (echo cancellation not implemented)
+- ~100-200ms detection latency (acceptable for natural conversation)
+
+---
+
 ## [1.5.0] - 2026-01-09
 
 **Filler Audio** - Audio acknowledgment for slow responses using First-Chunk Timeout pattern.
@@ -324,7 +386,8 @@ Initial tagged release. Production baseline with full E2E voice-to-voice pipelin
 
 ---
 
-[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.2.0...v1.3.0

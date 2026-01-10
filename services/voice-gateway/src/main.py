@@ -6,6 +6,9 @@ See: docs/decisions/ADR-003-conversation-memory.md
 
 Filler Audio: First-Chunk Timeout Pattern (Producer-Consumer)
 See: docs/guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md
+
+Barge-In: Hot-Cut Pattern with Pre-Roll Audio (v1.6.0)
+See: docs/guides/features/BARGE_IN_SUPPORT.md
 """
 
 import asyncio
@@ -14,6 +17,7 @@ import grpc
 import os
 import random
 import signal
+import time
 import uuid
 import riva.client
 from concurrent import futures
@@ -118,6 +122,15 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
             self._init_filler_cache()
         else:
             logger.info("Filler audio disabled via config")
+        
+        # =====================================================================
+        # Barge-In Configuration (Hot-Cut Pattern) - v1.6.0
+        # =====================================================================
+        self.barge_in_enabled = os.getenv("BARGE_IN_ENABLED", "true").lower() == "true"
+        if self.barge_in_enabled:
+            logger.info("Barge-in support enabled")
+        else:
+            logger.info("Barge-in support disabled via config")
     
     def _init_filler_cache(self) -> None:
         """
@@ -210,11 +223,40 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
         
         input_queue = asyncio.Queue()
         
+        # Barge-in coordination (v1.6.0)
+        barge_in_event = asyncio.Event()
+        barge_in_preroll: bytes = b""
+        barge_in_lock = asyncio.Lock()
+        
         async def input_processor():
-            """Reads from gRPC stream and pushes to input_queue."""
+            """Reads from gRPC stream and pushes to input_queue. Handles barge-in signals."""
+            nonlocal barge_in_preroll
+            
             try:
                 async for request in request_iterator:
-                    await input_queue.put(request)
+                    # ─────────────────────────────────────────────
+                    # Handle Barge-In Message (v1.6.0)
+                    # ─────────────────────────────────────────────
+                    if request.HasField('barge_in'):
+                        if self.barge_in_enabled:
+                            async with barge_in_lock:
+                                barge_in_preroll = request.barge_in.pre_roll_audio
+                                barge_in_event.set()
+                            
+                            # Record metrics
+                            METRICS.barge_in_count.inc()
+                            METRICS.barge_in_preroll_bytes.observe(len(barge_in_preroll))
+                            
+                            if request.barge_in.client_timestamp_ms:
+                                client_ts = request.barge_in.client_timestamp_ms
+                                latency_ms = int(time.time() * 1000) - client_ts
+                                METRICS.barge_in_latency.observe(latency_ms / 1000.0)
+                            
+                            logger.info(f"⚡ Barge-in received: {len(barge_in_preroll)} bytes pre-roll")
+                        else:
+                            logger.debug("Barge-in received but disabled via config")
+                    else:
+                        await input_queue.put(request)
             finally:
                 await input_queue.put(None) # Sentinel
 
@@ -225,10 +267,22 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
             # 1. Wait for Config (first message)
             first_msg = await input_queue.get()
             if not first_msg or not first_msg.HasField('config'):
-                logger.warning("First message was not config.")
-                # We can proceed or error out. Proceeding for robustness.
+                logger.warning("First message was not config, using defaults.")
                 # ADR-003 Decision 1: Generate session ID if not provided
                 session_id = str(uuid.uuid4())
+                
+                # Initialize with defaults
+                language = "en-US"
+                sample_rate = 16000
+                asr_client = ASRClient(auth=self.asr_auth, language_code=language, sample_rate=sample_rate)
+                tts_client = TTSClient(auth=self.tts_auth, language_code=language, sample_rate=sample_rate)
+                
+                yield voice_workflow_pb2.ServerMessage(
+                    event=voice_workflow_pb2.ServerEvent(
+                        type=voice_workflow_pb2.LISTENING,
+                        message="Ready (using defaults)"
+                    )
+                )
             else:
                 # ADR-003 Decision 1: Hybrid session ID
                 # Use client-provided session_id if available, otherwise generate
@@ -355,13 +409,78 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                     # Start producer in background
                     producer_task = asyncio.create_task(audio_producer())
                     
-                    # Consumer: Race between first audio chunk and timeout
+                    # Consumer: Race between first audio chunk, timeout, AND barge-in
                     filler_sent = False
                     first_audio_received = False
                     timeout_seconds = self.filler_silence_timeout_ms / 1000.0
+                    barge_in_handled = False
                     
                     try:
                         while True:
+                            # ─────────────────────────────────────────────
+                            # Check for barge-in FIRST (highest priority) - v1.6.0
+                            # ─────────────────────────────────────────────
+                            if barge_in_event.is_set() and not barge_in_handled:
+                                logger.info("⚡ Processing barge-in interruption")
+                                barge_in_handled = True
+                                
+                                # 1. CANCEL: Kill the producer task
+                                if not producer_task.done():
+                                    producer_task.cancel()
+                                    try:
+                                        await producer_task
+                                    except asyncio.CancelledError:
+                                        pass
+                                
+                                # 2. FLUSH: Drain the audio queue
+                                drained_count = 0
+                                while not audio_queue.empty():
+                                    try:
+                                        audio_queue.get_nowait()
+                                        drained_count += 1
+                                    except asyncio.QueueEmpty:
+                                        break
+                                logger.debug(f"Drained {drained_count} items from audio queue")
+                                
+                                # 3. SAVE: Persist partial response (if any)
+                                partial_response = full_response_container[0].strip()
+                                if partial_response:
+                                    session_state.add_turn(
+                                        transcript,
+                                        partial_response + " [interrupted]"
+                                    )
+                                    await self.session_store.save(session_id, session_state)
+                                    logger.debug(f"Saved interrupted turn: {len(partial_response)} chars")
+                                
+                                # 4. NOTIFY: Send INTERRUPTED event to client
+                                yield voice_workflow_pb2.ServerMessage(
+                                    event=voice_workflow_pb2.ServerEvent(
+                                        type=voice_workflow_pb2.INTERRUPTED,
+                                        message="Response interrupted by user"
+                                    )
+                                )
+                                
+                                # 5. INJECT: Get pre-roll and push to input queue for ASR
+                                async with barge_in_lock:
+                                    preroll_audio = barge_in_preroll
+                                    barge_in_preroll = b""
+                                    barge_in_event.clear()
+                                
+                                if preroll_audio:
+                                    # Create a synthetic request with the pre-roll audio
+                                    await input_queue.put(
+                                        voice_workflow_pb2.ClientMessage(audio_chunk=preroll_audio)
+                                    )
+                                    logger.info(f"Injected {len(preroll_audio)} bytes pre-roll to ASR")
+                                
+                                # 6. TRANSITION: Back to listening state
+                                yield voice_workflow_pb2.ServerMessage(
+                                    event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.LISTENING)
+                                )
+                                
+                                # Exit current turn processing, new ASR cycle will start
+                                break
+                            
                             try:
                                 # Wait for next item OR timeout (only before first audio)
                                 if not first_audio_received and self.filler_enabled and self.filler_audio:
@@ -370,8 +489,11 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                                         timeout=timeout_seconds
                                     )
                                 else:
-                                    # After first audio, wait indefinitely
-                                    item = await audio_queue.get()
+                                    # After first audio, use short timeout to check barge-in frequently
+                                    item = await asyncio.wait_for(
+                                        audio_queue.get(),
+                                        timeout=0.1  # 100ms check interval for barge-in
+                                    )
                                 
                                 msg_type, data = item
                                 
@@ -402,6 +524,10 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                                     yield voice_workflow_pb2.ServerMessage(audio_chunk=data)
                                     
                             except asyncio.TimeoutError:
+                                # Check barge-in on each timeout
+                                if barge_in_event.is_set():
+                                    continue  # Will be handled at top of loop
+                                    
                                 # Timeout fired before first audio → send filler
                                 if not filler_sent and not first_audio_received:
                                     filler_audio, filler_phrase = self._get_random_filler()
@@ -416,22 +542,28 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                     finally:
                         # Ensure producer completes
                         if not producer_task.done():
-                            await producer_task
+                            producer_task.cancel()
+                            try:
+                                await producer_task
+                            except asyncio.CancelledError:
+                                pass
                     
                     # Record if filler was skipped (fast response)
                     if not filler_sent and self.filler_enabled:
                         METRICS.filler_skipped.labels(reason='fast_response').inc()
 
                     # ADR-003 Decision 2: Per-turn WRITE after LLM response complete
-                    # This ensures the turn is persisted before moving to next
-                    full_response = full_response_container[0]
-                    session_state.add_turn(transcript, full_response.strip())
-                    await self.session_store.save(session_id, session_state)
-                    logger.debug(f"Session {session_id}: saved turn, now {len(session_state.history)//2} turns")
+                    # Skip if barge-in handled (already saved partial response above)
+                    if not barge_in_handled:
+                        # This ensures the turn is persisted before moving to next
+                        full_response = full_response_container[0]
+                        session_state.add_turn(transcript, full_response.strip())
+                        await self.session_store.save(session_id, session_state)
+                        logger.debug(f"Session {session_id}: saved turn, now {len(session_state.history)//2} turns")
 
-                    yield voice_workflow_pb2.ServerMessage(
-                        event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.LISTENING)
-                    )
+                        yield voice_workflow_pb2.ServerMessage(
+                            event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.LISTENING)
+                        )
 
         except Exception as e:
             logger.error(f"Error in StreamAudio: {e}", exc_info=True)

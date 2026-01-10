@@ -1,6 +1,6 @@
 [project]
 name = "voice-gateway"
-version = "1.5.0"
+version = "1.6.0"
 description = "Voice-to-Voice AI Gateway with gRPC streaming"
 readme = "README.md"
 requires-python = ">=3.10"

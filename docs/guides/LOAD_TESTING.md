@@ -2,7 +2,7 @@
 
 End-to-end load testing for the Voice Gateway pipeline.
 
-## Benchmark Results (January 10, 2026 - v1.6.0 with TTS NIM MIG)
+## Benchmark Results (January 10, 2026 - v1.6.0 with Barge-In + Filler Audio)
 
 | Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |
 |----------|-------|----------|--------------|-----|-----|-----|------------|
@@ -13,23 +13,50 @@ End-to-end load testing for the Voice Gateway pipeline.
 
 ### Comparison: With vs Without Filler Audio (Heavy Load - 50 Users)
 
-| Metric | v1.3.0 (No Filler) | v1.6.0 (With Filler) | **Improvement** |
+| Metric | v1.3.0 (No Filler) | v1.5.0 (With Filler) | **Improvement** |
 |--------|-------------------|---------------------|-----------------|
 | E2E P50 | 1,319ms | **602ms** | **-54%** ✅ |
-| E2E P95 | 1,844ms | **624ms** | **-66%** ✅ |
-| E2E P99 | 2,034ms | **895ms** | **-56%** ✅ |
+| E2E P95 | 1,844ms | **636ms** | **-66%** ✅ |
+| E2E P99 | 2,034ms | **931ms** | **-54%** ✅ |
 
 > 📊 **Detailed analysis**: See [LOAD_TEST_RESULTS.md](./LOAD_TEST_RESULTS.md) for component-level breakdown and interpretation.
 
-**Key Findings (v1.6.0):**
+**Key Findings (v1.5.0 - Filler Audio):**
 - ✅ **Filler audio reduces perceived latency by 54-66%** under heavy load
 - ✅ Users receive audio feedback within 600ms (filler timeout threshold)
 - ✅ Voice Clone Cache works perfectly (3 phrases, ~77KB, zero runtime inference)
-- ⚠️ 11 DEADLINE_EXCEEDED errors under heavy load (1.6%)
+- ⚠️ 7 DEADLINE_EXCEEDED errors under heavy load (1.1%)
 - 📊 Filler audio triggered under load (validates First-Chunk Timeout pattern)
+
+### v1.5.0 Results (January 9, 2026 - Filler Audio)
+
+| Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |
+|----------|-------|----------|--------------|-----|-----|-----|------------|
+| Baseline | 1 | 5 | 100% | **138ms** | **288ms** | 288ms | 0.17 req/s |
+| Light | 5 | 99 | 100% | **259ms** | **487ms** | 622ms | 0.75 req/s |
+| Medium | 20 | 549 | 100% | **610ms** | **1,265ms** | 1,349ms | 1.62 req/s |
+| **Heavy** | 50 | 618 | 98.9% | **602ms** | **636ms** | **931ms** | 1.65 req/s |
+
+### v1.5.0 vs v1.6.0 Comparison (Heavy Load - 50 Users)
+
+| Metric | v1.5.0 (Filler) | v1.6.0 (Filler + Barge-In) | Notes |
+|--------|-----------------|---------------------------|-------|
+| E2E P50 | 602ms | 602ms | No change expected |
+| E2E P95 | 636ms | 624ms | ~2% improvement |
+| E2E P99 | 931ms | 895ms | ~4% improvement |
+| Success Rate | 98.9% | 98.4% | Within margin |
+| Throughput | 1.65 req/s | 1.86 req/s | +13% ✅ |
+
+> **Note**: Barge-in support (v1.6.0) does not improve baseline latency - it enables **interruption** of AI responses mid-stream. Latency metrics are expected to be similar. The real benefit is UX: users can interrupt without waiting for full response.
+
+**Key Findings (v1.6.0 - Barge-In):**
+- ✅ Barge-in enables mid-response interruption (Hot-Cut pattern)
+- ✅ Client-side VAD with adaptive noise floor
+- ✅ Pre-roll buffer captures ~500ms audio before interrupt
+- ⚠️ 11 DEADLINE_EXCEEDED errors under heavy load (1.6%)
 - ✅ TTS NIM MIG configuration validated with new deployment
 
-### Historical Results (v1.3.0 - December 2025)
+### Historical Results (v1.3.0 - December 2025 - No Filler Audio)
 
 | Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |
 |----------|-------|----------|--------------|-----|-----|-----|------------|
@@ -40,7 +67,7 @@ End-to-end load testing for the Voice Gateway pipeline.
 | GPU Saturation | 75 | 3,497 | 100% | 2,496ms | 3,116ms | 3,334ms | 10.99 req/s |
 | Breakpoint | 100 | 5,679 | 100% | 3,304ms | 4,045ms | 4,231ms | 11.18 req/s |
 
-**Key Findings (v1.3.0):**
+**Key Findings (v1.3.0 - No Filler):**
 - ✅ System handles 50 concurrent users with 100% success rate
 - ⚠️ E2E latency increases ~5.4x under 50x load (242ms → 1,319ms P50)
 - ✅ Throughput scales from 0.33 to 11 req/s (33x improvement)

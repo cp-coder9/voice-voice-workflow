@@ -561,9 +561,9 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                         await self.session_store.save(session_id, session_state)
                         logger.debug(f"Session {session_id}: saved turn, now {len(session_state.history)//2} turns")
 
-                        yield voice_workflow_pb2.ServerMessage(
-                            event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.LISTENING)
-                        )
+                    yield voice_workflow_pb2.ServerMessage(
+                        event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.LISTENING)
+                    )
 
         except Exception as e:
             logger.error(f"Error in StreamAudio: {e}", exc_info=True)

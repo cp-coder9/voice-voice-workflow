@@ -1,6 +1,6 @@
 # Load Test Results & Analysis
 
-**Latest Test Date**: January 10, 2026 (v1.6.0 with TTS NIM MIG)  
+**Latest Test Date**: January 10, 2026 (v1.6.0 with Barge-In + Filler Audio)  
 **Test Environment**: Kubernetes cluster with Voice Gateway, ASR NIM (Parakeet 1.1B), TTS NIM (Magpie) with MIG, Qwen 2.5 7B NIM
 
 > **Note**: Results prior to v1.0.0 were measured with Riva SDK (Parakeet 600M + FastPitch). Current NIM-based stack may show different characteristics.  
@@ -10,7 +10,7 @@
 
 ## Executive Summary
 
-### v1.6.0 Results (January 10, 2026) - TTS NIM MIG Configuration
+### v1.6.0 Results (January 10, 2026) - Barge-In + Filler Audio
 
 | Metric | Baseline | Light | Medium | Heavy |
 |--------|----------|-------|--------|-------|
@@ -22,25 +22,41 @@
 | **E2E P95** | **316ms** | **399ms** | **818ms** | **624ms** |
 | **E2E P99** | **316ms** | **445ms** | **907ms** | **895ms** |
 
-### Comparison: v1.3.0 (Without Filler) vs v1.6.0 (With Filler + MIG)
+### Comparison: v1.3.0 (No Filler) vs v1.5.0 (Filler Added)
 
-| Metric | v1.3.0 Heavy | v1.6.0 Heavy | **Improvement** |
+| Metric | v1.3.0 Heavy | v1.5.0 Heavy | **Improvement** |
 |--------|-------------|--------------|-----------------|
 | **E2E P50** | 1,319ms | 602ms | **-54%** ✅ |
-| **E2E P95** | 1,844ms | 624ms | **-66%** ✅ |
-| **E2E P99** | 2,034ms | 895ms | **-56%** ✅ |
-| **Success Rate** | 100% | 98.4% | -1.6% |
+| **E2E P95** | 1,844ms | 636ms | **-66%** ✅ |
+| **E2E P99** | 2,034ms | 931ms | **-54%** ✅ |
+| **Success Rate** | 100% | 98.9% | -1.1% |
 
-### Key Findings (v1.6.0)
+### Comparison: v1.5.0 (Filler) vs v1.6.0 (Filler + Barge-In)
 
+| Metric | v1.5.0 Heavy | v1.6.0 Heavy | **Notes** |
+|--------|-------------|--------------|-----------|
+| **E2E P50** | 602ms | 602ms | No change (expected) |
+| **E2E P95** | 636ms | 624ms | ~2% improvement |
+| **E2E P99** | 931ms | 895ms | ~4% improvement |
+| **Success Rate** | 98.9% | 98.4% | Within margin |
+| **Throughput** | 1.65 req/s | 1.86 req/s | +13% ✅ |
+
+> **Note**: Barge-in (v1.6.0) enables **interruption**, not latency improvement. Users can now stop AI mid-response.
+
+### Key Findings
+
+**v1.5.0 (Filler Audio):**
 1. ✅ **Filler audio dramatically improves perceived latency** - 54-66% reduction in E2E metrics
 2. ✅ **Users receive audio feedback within 600ms** even when actual response takes 5-6s
 3. ✅ **Voice Clone Cache works perfectly** - 3 phrases cached at startup (~77KB total)
-4. ⚠️ **Slight increase in timeout errors under heavy load** - 11 DEADLINE_EXCEEDED errors (1.6%)
-5. 📊 **Filler triggered under heavy load** - validates the First-Chunk Timeout pattern
-6. ✅ **TTS NIM MIG configuration validated** - new deployment working correctly
 
-### v1.5.0 Results (January 9, 2026) - With Filler Audio
+**v1.6.0 (Barge-In Added):**
+4. ✅ **Barge-in support** - users can interrupt AI mid-response (Hot-Cut pattern)
+5. ✅ **Adaptive VAD** - client-side voice activity detection with noise immunity
+6. ⚠️ **Slight increase in timeout errors under heavy load** - 11 DEADLINE_EXCEEDED errors (1.6%)
+7. ✅ **TTS NIM MIG configuration validated** - new deployment working correctly
+
+### v1.5.0 Results (January 9, 2026) - Filler Audio (No Barge-In)
 
 | Metric | Baseline | Light | Medium | Heavy |
 |--------|----------|-------|--------|-------|
@@ -54,7 +70,7 @@
 
 ---
 
-## v1.6.0 Detailed Test Results (January 10, 2026)
+## v1.6.0 Detailed Test Results (January 10, 2026 - Barge-In + Filler)
 
 ### 1. Baseline Test (1 User)
 

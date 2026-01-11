@@ -3,7 +3,7 @@
 **Status**: ✅ Implemented  
 **Version**: 1.6.0  
 **Pattern**: Hot-Cut with Adaptive VAD  
-**Effort**: 2-3 days
+**Effort**: 2-3 days  
 
 ---
 
@@ -47,9 +47,9 @@ The key insight: **Control belongs on the client**. The client decides when to i
 │                          │  { pre_roll_audio: bytes }          │─────────────┼──▶
 │                          └─────────────────────────────────────┘             │
 └──────────────────────────────────────────────────────────────────────────────┘
-                                        │
+                                                │
                                         │ gRPC
-                                        ▼
+                                                ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │                              SERVER (Gateway)                                 │
 │                                                                              │
@@ -322,7 +322,7 @@ When deploying this voice workflow as a **phone/IVR service**, additional consid
    - Buffer pre-roll audio for barge-in
 
 3. **Audio Format Conversion**:
-   ```python
+```python
    # Phone typically uses 8kHz µ-law, we need 16kHz PCM
    import audioop
    

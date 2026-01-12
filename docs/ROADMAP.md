@@ -18,9 +18,12 @@ What we're working on right now.
 
 | Feature | Priority | Effort | Detail |
 |---------|----------|--------|--------|
+| Telephony Interface | 🔴 High | 2-3 days | [→](guides/features/TELEPHONY_INTERFACE.md) |
 | Adaptive Response Length | 🟠 High | 0.5 day | [→](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |
 
 ### Why This Next?
+
+**Telephony Interface** - Add phone-based testing alongside existing mic client. Uses open-source stack (FreeSWITCH + Linphone) for realistic telephony simulation on laptop without cellular network. Both interfaces coexist, connecting to the same Voice Gateway.
 
 **Adaptive Response Length** - Match response verbosity to query complexity. Simple questions get brief answers.
 
@@ -166,6 +169,7 @@ All features have detailed implementation specs in `docs/guides/features/`:
 | Filler Audio | ✅ Done (v1.5.0) | [FILLER_AUDIO_ACKNOWLEDGMENT.md](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md) |
 | Barge-In | ✅ Done (v1.6.0) | [BARGE_IN_SUPPORT.md](guides/features/BARGE_IN_SUPPORT.md) |
 | Phrase-Level TTS | ✅ Done (v1.7.0) | [PHRASE_LEVEL_TTS.md](guides/features/PHRASE_LEVEL_TTS.md) |
+| Telephony Interface | 🚧 In Progress | [TELEPHONY_INTERFACE.md](guides/features/TELEPHONY_INTERFACE.md) |
 | Adaptive Length | 📋 Planned | [ADAPTIVE_RESPONSE_LENGTH.md](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |
 | Voice Prosody | 📋 Planned | [VOICE_PROSODY_WARMTH.md](guides/features/VOICE_PROSODY_WARMTH.md) |
 | Conversational Repairs | 📋 Planned | [CONVERSATIONAL_REPAIRS.md](guides/features/CONVERSATIONAL_REPAIRS.md) |

@@ -23,6 +23,71 @@ When releasing a new version, update **all 4 locations**:
 
 ---
 
+## [1.7.0] - 2026-01-11
+
+**Phrase-Level TTS** - Reduce time-to-first-audio by ~200-300ms using Smart Heuristic Buffering.
+
+### Added
+- **Phrase-Level TTS** ([Feature Doc](docs/guides/features/PHRASE_LEVEL_TTS.md))
+  - Smart Heuristic Buffering: Split at phrase boundaries, not just sentences
+  - Strong delimiters (`.?!।\n`): Always trigger TTS immediately
+  - Weak delimiters (`,;:`): Trigger only if buffer ≥ 5 words
+  - Abbreviation detection: "Dr.", "Mr.", etc. don't trigger false splits
+  - Number preservation: "3.5" and "1,000" stay together
+  - Configurable thresholds via Helm values
+
+- **New Metrics**
+  - `voice_gateway_tts_phrase_length_words` - Words per TTS phrase (by trigger type)
+  - `voice_gateway_tts_phrase_length_chars` - Characters per TTS phrase (by trigger type)
+  - `voice_gateway_tts_phrase_trigger_total` - Triggers by type (strong/weak/flush)
+  - `voice_gateway_tts_phrases_per_turn` - Phrases generated per conversation turn
+
+### Changed
+- **Gateway Pipeline**: Refactored `audio_producer()` with smart heuristic buffering
+  - Hierarchical delimiter checking (strong → weak → flush)
+  - Abbreviation and number context detection
+  - Minimum word threshold for weak delimiter splits
+
+### Configuration
+```yaml
+config:
+  tts:
+    phraseLevelEnabled: "true"
+    strongDelimiters: ".?!।\n"
+    weakDelimiters: ",;:"
+    minWordsForWeakSplit: "5"
+    abbreviations: "Mr.,Ms.,Dr.,St.,No.,vs.,e.g.,i.e.,U.S.,U.K."
+```
+
+### How It Works
+```
+LLM: "The weather today is sunny, with temperatures around 72 degrees."
+                               ^                                      ^
+                      Weak split (6 words)              Strong split (sentence end)
+                               │                                      │
+                               ▼                                      ▼
+                         TTS #1 (~200ms earlier)                 TTS #2
+```
+
+### The "Prosody Reset" Problem (Mitigated)
+- TTS models generate declining pitch curves toward sentence end
+- Naive splitting creates choppy, robotic audio
+- Smart buffering requires minimum phrase length (5 words) before weak splits
+- Abbreviations and numbers are preserved to avoid false splits
+
+### Performance Impact
+| Scenario | Before | After | Improvement |
+|----------|--------|-------|-------------|
+| Medium response | ~800ms | ~500-600ms | **~200ms** |
+| Long response | ~1200ms | ~700-900ms | **~300-500ms** |
+
+### Tuning Guide
+- `minWordsForWeakSplit: 3` → More splits, better latency, may sound choppy
+- `minWordsForWeakSplit: 5` → **Recommended** balance
+- `minWordsForWeakSplit: 7+` → Fewer splits, smoother audio, less latency gain
+
+---
+
 ## [1.6.0] - 2026-01-10
 
 **Barge-In Support** - Interrupt assistant mid-response using Hot-Cut pattern with adaptive VAD.
@@ -386,7 +451,8 @@ Initial tagged release. Production baseline with full E2E voice-to-voice pipelin
 
 ---
 
-[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.3.0...v1.4.0

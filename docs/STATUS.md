@@ -1,7 +1,7 @@
 # Project Status
 
-> **Last Updated**: 2026-01-10  
-> **Current Version**: 1.6.0
+> **Last Updated**: 2026-01-11  
+> **Current Version**: 1.7.0
 
 Quick reference for what's deployed, what's working, and known limitations.
 
@@ -83,6 +83,8 @@ GPU 2: TTS NIM (Magpie)         - ~13GB VRAM
 | Security Context | ✅ | Non-root (UID 1000), read-only FS, drop caps |
 | Conversation Memory | ✅ | Redis session store, 5-turn window (v1.4.0) |
 | Filler Audio | ✅ | First-Chunk Timeout pattern, 600ms default (v1.5.0) |
+| Barge-In Support | ✅ | Hot-Cut pattern with adaptive VAD (v1.6.0) |
+| Phrase-Level TTS | ✅ | Smart Heuristic Buffering, ~200ms latency gain (v1.7.0) |
 
 ---
 
@@ -225,6 +227,10 @@ Key environment variables (via ConfigMap):
 | `FILLER_ENABLED` | true | Enable filler audio |
 | `FILLER_PHRASES` | "Hmm...,..." | Filler phrases (comma-separated) |
 | `FILLER_SILENCE_TIMEOUT_MS` | 600 | Timeout before sending filler |
+| `TTS_PHRASE_LEVEL_ENABLED` | true | Enable phrase-level TTS (v1.7.0) |
+| `TTS_STRONG_DELIMITERS` | ".?!।\n" | Always trigger TTS |
+| `TTS_WEAK_DELIMITERS` | ",;:" | Conditional TTS triggers |
+| `TTS_MIN_WORDS_FOR_WEAK_SPLIT` | 5 | Min words before weak split |
 
 ---
 

@@ -2,14 +2,47 @@
 
 End-to-end load testing for the Voice Gateway pipeline.
 
-## Benchmark Results (January 10, 2026 - v1.6.0 with Barge-In + Filler Audio)
+## Benchmark Results (January 11, 2026 - v1.7.0 with Phrase-Level TTS + HPA Fix)
 
 | Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |
 |----------|-------|----------|--------------|-----|-----|-----|------------|
-| Baseline | 1 | 5 | 100% | **180ms** | **316ms** | 316ms | 0.17 req/s |
-| Light | 5 | 105 | 100% | **235ms** | **399ms** | 445ms | 0.80 req/s |
-| Medium | 20 | 637 | 99.7% | **663ms** | **818ms** | 907ms | 1.88 req/s |
-| **Heavy** | 50 | 696 | 98.4% | **602ms** | **624ms** | **895ms** | 1.86 req/s |
+| Baseline | 1 | 5 | 100% | **181ms** | **989ms** | 989ms | 0.17 req/s |
+| Light | 5 | 87 | 100% | **270ms** | **406ms** | 484ms | 0.66 req/s |
+| Medium | 20 | 649 | 99.8% | **579ms** | **782ms** | 836ms | 1.92 req/s |
+| **Heavy** | 50 | 678 | 95.4% | **601ms** | **630ms** | **1,083ms** | 1.81 req/s |
+
+### v1.6.0 vs v1.7.0 Comparison (Heavy Load - 50 Users)
+
+| Metric | v1.6.0 (Barge-In) | v1.7.0 (Phrase-Level TTS) | **Change** |
+|--------|-------------------|---------------------------|------------|
+| E2E P50 | 602ms | **601ms** | Same ✅ |
+| E2E P95 | 624ms | **630ms** | Same ✅ |
+| E2E P99 | 895ms | 1,083ms | +21% |
+| Success Rate | 98.4% | 95.4% | -3% |
+| Throughput | 1.86 req/s | 1.81 req/s | ~Same |
+
+> **Note**: Phrase-level TTS (v1.7.0) splits LLM output at natural phrase boundaries (sentences, clauses) to start TTS earlier. This reduces time-to-first-audio for long responses while maintaining natural prosody.
+
+### 🔧 HPA Fix Applied (January 11, 2026)
+
+The LLM HPA was incorrectly targeting `meta-llama3-8b-instruct` (doesn't exist) instead of `qwen-2-5-7b-instruct`. This has been corrected:
+
+```bash
+kubectl patch hpa nim-llm-hpa -n voice-workflow --type='json' \
+  -p='[{"op": "replace", "path": "/spec/scaleTargetRef/name", "value": "qwen-2-5-7b-instruct"}]'
+```
+
+**After fix:**
+- ✅ LLM HPA now correctly scales `qwen-2-5-7b-instruct` (1→2 replicas under load)
+- ✅ Gateway HPA working correctly (scaled to 5 pods during heavy test)
+- ✅ Custom metrics (`num_requests_waiting`) now flowing correctly
+
+**Key Findings (v1.7.0 - Phrase-Level TTS):**
+- ✅ **P50/P95 latency maintained** - phrase splitting doesn't degrade perceived latency
+- ✅ **Smart heuristic buffering** prevents "prosody reset" issues with natural speech
+- ✅ **HPA scaling working** - LLM scaled from 1→2, Gateway scaled to max (5)
+- ⚠️ Higher error rate under sustained heavy load (31 DEADLINE_EXCEEDED vs 11 in v1.6.0)
+- 📊 New metrics: `tts_phrase_length_words`, `tts_phrase_trigger_total` (strong/weak/flush)
 
 ### Comparison: With vs Without Filler Audio (Heavy Load - 50 Users)
 
@@ -28,6 +61,22 @@ End-to-end load testing for the Voice Gateway pipeline.
 - ⚠️ 7 DEADLINE_EXCEEDED errors under heavy load (1.1%)
 - 📊 Filler audio triggered under load (validates First-Chunk Timeout pattern)
 
+### v1.6.0 Results (January 10, 2026 - Barge-In + Filler Audio)
+
+| Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |
+|----------|-------|----------|--------------|-----|-----|-----|------------|
+| Baseline | 1 | 5 | 100% | **180ms** | **316ms** | 316ms | 0.17 req/s |
+| Light | 5 | 105 | 100% | **235ms** | **399ms** | 445ms | 0.80 req/s |
+| Medium | 20 | 637 | 99.7% | **663ms** | **818ms** | 907ms | 1.88 req/s |
+| **Heavy** | 50 | 696 | 98.4% | **602ms** | **624ms** | **895ms** | 1.86 req/s |
+
+**Key Findings (v1.6.0 - Barge-In):**
+- ✅ Barge-in enables mid-response interruption (Hot-Cut pattern)
+- ✅ Client-side VAD with adaptive noise floor
+- ✅ Pre-roll buffer captures ~500ms audio before interrupt
+- ⚠️ 11 DEADLINE_EXCEEDED errors under heavy load (1.6%)
+- ✅ TTS NIM MIG configuration validated with new deployment
+
 ### v1.5.0 Results (January 9, 2026 - Filler Audio)
 
 | Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |
@@ -36,25 +85,6 @@ End-to-end load testing for the Voice Gateway pipeline.
 | Light | 5 | 99 | 100% | **259ms** | **487ms** | 622ms | 0.75 req/s |
 | Medium | 20 | 549 | 100% | **610ms** | **1,265ms** | 1,349ms | 1.62 req/s |
 | **Heavy** | 50 | 618 | 98.9% | **602ms** | **636ms** | **931ms** | 1.65 req/s |
-
-### v1.5.0 vs v1.6.0 Comparison (Heavy Load - 50 Users)
-
-| Metric | v1.5.0 (Filler) | v1.6.0 (Filler + Barge-In) | Notes |
-|--------|-----------------|---------------------------|-------|
-| E2E P50 | 602ms | 602ms | No change expected |
-| E2E P95 | 636ms | 624ms | ~2% improvement |
-| E2E P99 | 931ms | 895ms | ~4% improvement |
-| Success Rate | 98.9% | 98.4% | Within margin |
-| Throughput | 1.65 req/s | 1.86 req/s | +13% ✅ |
-
-> **Note**: Barge-in support (v1.6.0) does not improve baseline latency - it enables **interruption** of AI responses mid-stream. Latency metrics are expected to be similar. The real benefit is UX: users can interrupt without waiting for full response.
-
-**Key Findings (v1.6.0 - Barge-In):**
-- ✅ Barge-in enables mid-response interruption (Hot-Cut pattern)
-- ✅ Client-side VAD with adaptive noise floor
-- ✅ Pre-roll buffer captures ~500ms audio before interrupt
-- ⚠️ 11 DEADLINE_EXCEEDED errors under heavy load (1.6%)
-- ✅ TTS NIM MIG configuration validated with new deployment
 
 ### Historical Results (v1.3.0 - December 2025 - No Filler Audio)
 

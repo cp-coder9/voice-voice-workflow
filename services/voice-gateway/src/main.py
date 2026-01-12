@@ -9,6 +9,9 @@ See: docs/guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md
 
 Barge-In: Hot-Cut Pattern with Pre-Roll Audio (v1.6.0)
 See: docs/guides/features/BARGE_IN_SUPPORT.md
+
+Phrase-Level TTS: Smart Heuristic Buffering (v1.7.0)
+See: docs/guides/features/PHRASE_LEVEL_TTS.md
 """
 
 import asyncio
@@ -16,6 +19,7 @@ import logging
 import grpc
 import os
 import random
+import re
 import signal
 import time
 import uuid
@@ -131,6 +135,32 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
             logger.info("Barge-in support enabled")
         else:
             logger.info("Barge-in support disabled via config")
+        
+        # =====================================================================
+        # Phrase-Level TTS Configuration (Smart Heuristic Buffering) - v1.7.0
+        # =====================================================================
+        self.phrase_level_enabled = os.getenv("TTS_PHRASE_LEVEL_ENABLED", "true").lower() == "true"
+        
+        # Strong delimiters: Always trigger TTS immediately
+        self.strong_delimiters = set(os.getenv("TTS_STRONG_DELIMITERS", ".?!।\n"))
+        
+        # Weak delimiters: Only trigger if buffer has enough words
+        self.weak_delimiters = set(os.getenv("TTS_WEAK_DELIMITERS", ",;:"))
+        
+        # Minimum words required before weak delimiter can trigger TTS
+        self.min_words_for_weak_split = int(os.getenv("TTS_MIN_WORDS_FOR_WEAK_SPLIT", "5"))
+        
+        # Abbreviations that should NOT trigger sentence-end split
+        abbreviations_str = os.getenv("TTS_ABBREVIATIONS", "Mr.,Ms.,Dr.,St.,No.,vs.,e.g.,i.e.,U.S.,U.K.")
+        self.abbreviations = set(a.strip() for a in abbreviations_str.split(",") if a.strip())
+        
+        if self.phrase_level_enabled:
+            logger.info(
+                f"Phrase-level TTS enabled: strong={self.strong_delimiters}, "
+                f"weak={self.weak_delimiters}, min_words={self.min_words_for_weak_split}"
+            )
+        else:
+            logger.info("Phrase-level TTS disabled via config (using sentence-level)")
     
     def _init_filler_cache(self) -> None:
         """
@@ -365,9 +395,60 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                     full_response_container = [""]  # Mutable container for producer
                     
                     async def audio_producer():
-                        """Producer: LLM → TTS → Queue (runs in background)."""
-                        sentence_buffer = ""
+                        """
+                        Producer: LLM → TTS → Queue (runs in background).
+                        
+                        v1.7.0: Smart Heuristic Buffering for Phrase-Level TTS
+                        - Strong delimiters (.?!।) trigger TTS immediately
+                        - Weak delimiters (,;:) trigger only if buffer >= min_words
+                        - Abbreviations (Dr., Mr., etc.) are NOT treated as sentence ends
+                        """
+                        phrase_buffer = ""
                         speaking_event_sent = False
+                        phrase_count = 0  # Track phrases per turn for metrics
+                        
+                        async def synthesize_phrase(text: str, trigger_type: str):
+                            """Helper to synthesize and record metrics."""
+                            nonlocal speaking_event_sent, phrase_count
+                            
+                            clean_text = text.strip()
+                            if not clean_text:
+                                return
+                            
+                            if not speaking_event_sent:
+                                await audio_queue.put(('speaking_event', None))
+                                speaking_event_sent = True
+                            
+                            # Record phrase metrics
+                            word_count = len(clean_text.split())
+                            char_count = len(clean_text)
+                            METRICS.tts_phrase_length_words.labels(trigger_type=trigger_type).observe(word_count)
+                            METRICS.tts_phrase_length_chars.labels(trigger_type=trigger_type).observe(char_count)
+                            METRICS.tts_phrase_trigger.labels(trigger_type=trigger_type).inc()
+                            phrase_count += 1
+                            
+                            logger.debug(f"TTS phrase ({trigger_type}): {word_count} words, {char_count} chars")
+                            
+                            async for audio_chunk in tts_client.synthesize_stream(clean_text):
+                                await audio_queue.put(('audio', audio_chunk))
+                        
+                        def is_abbreviation(text: str) -> bool:
+                            """Check if text ends with a known abbreviation."""
+                            text_stripped = text.rstrip()
+                            for abbr in self.abbreviations:
+                                if text_stripped.endswith(abbr):
+                                    return True
+                            return False
+                        
+                        def is_number_context(text: str, delimiter: str) -> bool:
+                            """Check if delimiter is part of a number (e.g., '3.5', '1,000')."""
+                            if delimiter not in '.,':
+                                return False
+                            # Look for digit before delimiter at end of text
+                            text_before = text.rstrip(delimiter)
+                            if text_before and text_before[-1].isdigit():
+                                return True
+                            return False
                         
                         try:
                             llm_stream = self.llm_client.generate_response_with_history(messages)
@@ -376,29 +457,80 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                                 # Send LLM chunk to client (for transcript display)
                                 await audio_queue.put(('llm_chunk', text_chunk))
                                 
-                                sentence_buffer += text_chunk
+                                phrase_buffer += text_chunk
                                 full_response_container[0] += text_chunk
                                 
-                                # On sentence boundary, synthesize to audio
+                                # Skip phrase detection if disabled
+                                if not self.phrase_level_enabled:
+                                    # Legacy behavior: sentence-level only
                                 if any(p in text_chunk for p in ['.', '?', '!', '।', '\n']):
-                                    to_speak = sentence_buffer.strip()
-                                    if to_speak:
-                                        if not speaking_event_sent:
-                                            await audio_queue.put(('speaking_event', None))
-                                            speaking_event_sent = True
-                                        
-                                        async for audio_chunk in tts_client.synthesize_stream(to_speak):
-                                            await audio_queue.put(('audio', audio_chunk))
-                                        sentence_buffer = ""
-                            
-                            # Process remaining buffer
-                            if sentence_buffer.strip():
-                                to_speak = sentence_buffer.strip()
-                                if not speaking_event_sent:
-                                    await audio_queue.put(('speaking_event', None))
+                                        await synthesize_phrase(phrase_buffer, 'strong')
+                                        phrase_buffer = ""
+                                    continue
                                 
-                                async for audio_chunk in tts_client.synthesize_stream(to_speak):
-                                    await audio_queue.put(('audio', audio_chunk))
+                                # ─────────────────────────────────────────────
+                                # Smart Heuristic Buffering (v1.7.0)
+                                # ─────────────────────────────────────────────
+                                
+                                to_synthesize = ""
+                                trigger_type = ""
+                                
+                                # Check for strong delimiters first (highest priority)
+                                for delimiter in self.strong_delimiters:
+                                    if delimiter in text_chunk:
+                                        # Find the delimiter position in buffer
+                                        idx = phrase_buffer.rfind(delimiter)
+                                        if idx != -1:
+                                            candidate = phrase_buffer[:idx + 1]
+                                            
+                                            # Skip if this looks like an abbreviation
+                                            if delimiter == '.' and is_abbreviation(candidate):
+                                                continue
+                                            
+                                            # Skip if delimiter is part of a number
+                                            if is_number_context(candidate, delimiter):
+                                                continue
+                                            
+                                            to_synthesize = candidate
+                                            phrase_buffer = phrase_buffer[idx + 1:]
+                                            trigger_type = 'strong'
+                                            break
+                                
+                                # If no strong split, check weak delimiters (latency optimization)
+                                if not to_synthesize and self.weak_delimiters:
+                                    word_count = len(phrase_buffer.split())
+                                    
+                                    if word_count >= self.min_words_for_weak_split:
+                                        for delimiter in self.weak_delimiters:
+                                            # Only split if the NEW chunk added the delimiter
+                                            if delimiter in text_chunk:
+                                                # Find rightmost delimiter to maximize phrase length
+                                                idx = phrase_buffer.rfind(delimiter)
+                                                if idx != -1:
+                                                    candidate = phrase_buffer[:idx + 1]
+                                                    
+                                                    # Skip if delimiter is part of a number
+                                                    if is_number_context(candidate, delimiter):
+                                                        continue
+                                                    
+                                                    # Ensure the split phrase has enough words
+                                                    if len(candidate.split()) >= self.min_words_for_weak_split:
+                                                        to_synthesize = candidate
+                                                        phrase_buffer = phrase_buffer[idx + 1:]
+                                                        trigger_type = 'weak'
+                                                        break
+                                
+                                # Synthesize if we found a valid split point
+                                if to_synthesize:
+                                    await synthesize_phrase(to_synthesize, trigger_type)
+                            
+                            # Flush remaining buffer at end of stream
+                            if phrase_buffer.strip():
+                                await synthesize_phrase(phrase_buffer, 'flush')
+                            
+                            # Record phrases per turn metric
+                            if phrase_count > 0:
+                                METRICS.tts_phrases_per_turn.observe(phrase_count)
                                     
                         except Exception as e:
                             logger.error(f"Producer error: {e}")

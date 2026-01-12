@@ -102,6 +102,7 @@ config:
       - If the input seems garbled or unclear, ask: "Sorry, I didn't quite catch that. Could you say that again?"
       - If user corrects you: acknowledge it, don't over-apologize
 
+      Do not generate markdown, bullet points, asterisks, or formatted lists.
       Keep it human. You're not a search engine giving results - you're having a conversation.
 
   # ---------------------------------------------------------------------------
@@ -114,6 +115,42 @@ config:
                               # Specific voices depend on deployed TTS model
     sampleRate: "16000"       # Output audio sample rate in Hz
                               # Should match client playback capabilities
+    
+    # -------------------------------------------------------------------------
+    # Phrase-Level TTS (Smart Heuristic Buffering) - v1.7.0
+    # -------------------------------------------------------------------------
+    # Reduces time-to-first-audio by ~200-300ms by splitting at phrase 
+    # boundaries instead of waiting for complete sentences.
+    #
+    # How it works:
+    #   1. Strong delimiters (.?!) always trigger TTS immediately
+    #   2. Weak delimiters (,;:) trigger TTS only if buffer has enough words
+    #   3. Abbreviations (Dr., Mr.) are NOT treated as sentence ends
+    #   4. Numbers (3.5, 1,000) are NOT split at their delimiters
+    #
+    # The "Prosody Reset" Problem:
+    #   TTS models generate pitch curves that decline toward sentence end.
+    #   Naive splitting creates choppy audio. Smart buffering mitigates this
+    #   by requiring minimum phrase length before weak delimiter splits.
+    #
+    # See: docs/guides/features/PHRASE_LEVEL_TTS.md
+    # -------------------------------------------------------------------------
+    phraseLevelEnabled: "true"      # Master switch for phrase-level TTS
+    
+    strongDelimiters: ".?!।\n"      # Always trigger TTS immediately
+                                     # These indicate clear sentence boundaries
+    
+    weakDelimiters: ",;:"           # Trigger TTS only if buffer sufficient
+                                     # These indicate potential phrase boundaries
+    
+    minWordsForWeakSplit: "5"       # Minimum words before weak delimiter triggers
+                                     # Lower = more splits, better latency, choppier audio
+                                     # Higher = fewer splits, worse latency, smoother audio
+                                     # Recommended: 5-7 words
+    
+    abbreviations: "Mr.,Ms.,Dr.,St.,No.,vs.,e.g.,i.e.,U.S.,U.K."
+                                     # Comma-separated list of abbreviations
+                                     # Period after these is NOT a sentence end
 
   # ---------------------------------------------------------------------------
   # Filler Audio Configuration (First-Chunk Timeout Pattern)
@@ -172,7 +209,7 @@ config:
                                      # Token budget: ~10% of Qwen 2.5 7B context
 
   # ---------------------------------------------------------------------------
-  # Barge-In Configuration (Hot-Cut Pattern) - v1.6.0
+  # Barge-In Configuration (Hot-Cut Pattern) - v1.6.0+
   # ---------------------------------------------------------------------------
   # Allows users to interrupt the assistant mid-response by speaking.
   # Uses client-side adaptive VAD with pre-roll audio buffer.
@@ -203,11 +240,11 @@ gateway:
   # ---------------------------------------------------------------------------
   # Container Image
   # ---------------------------------------------------------------------------
-  # All versions are UNIFIED - one version for entire repo (v1.4.0)
+  # All versions are UNIFIED - one version for entire repo (v1.7.0)
   # When releasing: bump this tag + Chart.yaml + pyproject.toml together
-  # Override at deploy: helm upgrade ... --set gateway.image=...:v1.4.0
+  # Override at deploy: helm upgrade ... --set gateway.image=...:v1.7.0
   # ---------------------------------------------------------------------------
-  image: docker.io/sagdesai/voice-gateway:v1.6.0
+  image: docker.io/sagdesai/voice-gateway:v1.7.0
   imagePullPolicy: Always     # Always = pull latest (dev), IfNotPresent (prod)
   
   # ---------------------------------------------------------------------------

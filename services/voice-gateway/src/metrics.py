@@ -194,6 +194,36 @@ class VoiceGatewayMetrics:
         )
         
         # -------------------------------------------------------------------------
+        # Phrase-Level TTS Metrics (v1.7.0)
+        # -------------------------------------------------------------------------
+        
+        self.tts_phrase_length_words = Histogram(
+            'voice_gateway_tts_phrase_length_words',
+            'Number of words per TTS phrase',
+            ['trigger_type'],  # 'strong', 'weak', 'flush'
+            buckets=(1, 2, 3, 5, 7, 10, 15, 20, 30, 50),
+        )
+        
+        self.tts_phrase_length_chars = Histogram(
+            'voice_gateway_tts_phrase_length_chars',
+            'Number of characters per TTS phrase',
+            ['trigger_type'],  # 'strong', 'weak', 'flush'
+            buckets=(10, 20, 30, 50, 75, 100, 150, 200, 300, 500),
+        )
+        
+        self.tts_phrase_trigger = Counter(
+            'voice_gateway_tts_phrase_trigger_total',
+            'TTS phrase triggers by type',
+            ['trigger_type'],  # 'strong', 'weak', 'flush'
+        )
+        
+        self.tts_phrases_per_turn = Histogram(
+            'voice_gateway_tts_phrases_per_turn',
+            'Number of TTS phrases generated per conversation turn',
+            buckets=(1, 2, 3, 4, 5, 7, 10, 15, 20),
+        )
+        
+        # -------------------------------------------------------------------------
         # Gauges
         # -------------------------------------------------------------------------
         

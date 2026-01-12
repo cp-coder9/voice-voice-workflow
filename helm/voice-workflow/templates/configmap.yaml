@@ -26,6 +26,13 @@ data:
   TTS_VOICE: {{ .Values.config.tts.voice | quote }}
   TTS_SAMPLE_RATE: {{ .Values.config.tts.sampleRate | quote }}
   
+  # Phrase-Level TTS Configuration (Smart Heuristic Buffering) - v1.7.0
+  TTS_PHRASE_LEVEL_ENABLED: {{ .Values.config.tts.phraseLevelEnabled | quote }}
+  TTS_STRONG_DELIMITERS: {{ .Values.config.tts.strongDelimiters | quote }}
+  TTS_WEAK_DELIMITERS: {{ .Values.config.tts.weakDelimiters | quote }}
+  TTS_MIN_WORDS_FOR_WEAK_SPLIT: {{ .Values.config.tts.minWordsForWeakSplit | quote }}
+  TTS_ABBREVIATIONS: {{ .Values.config.tts.abbreviations | quote }}
+  
   # Filler Audio Configuration (First-Chunk Timeout Pattern)
   FILLER_ENABLED: {{ .Values.config.filler.enabled | quote }}
   FILLER_PHRASES: {{ .Values.config.filler.phrases | quote }}
@@ -36,6 +43,6 @@ data:
   SESSION_TIMEOUT_SECONDS: {{ .Values.config.session.timeoutSeconds | quote }}
   SESSION_MAX_TURNS: {{ .Values.config.session.maxTurns | quote }}
 
-  # Barge-In Configuration (Hot-Cut Pattern) - v1.6.0
+  # Barge-In Configuration (Hot-Cut Pattern) - v1.6.0+
   BARGE_IN_ENABLED: {{ .Values.config.bargeIn.enabled | quote }}
 

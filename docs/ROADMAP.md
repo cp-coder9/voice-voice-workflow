@@ -76,6 +76,7 @@ Ideas and direction. Not committed, order may change.
 - [ ] Component isolation tests
 - [ ] Failure injection
 - [ ] **HPA scaling behavior tests** - Validate error rates during scale-up/down events
+- [ ] **Barge-in "Mute & Collect" tests** - Validate full sentence capture, zombie voice prevention, hand-off gap elimination
 
 ---
 

@@ -74,6 +74,121 @@ Unlike traditional approaches that send a simple "cancel" signal, our Hot-Cut pa
 
 ---
 
+## ⚡ Advanced: "Mute & Collect" Pattern
+
+The basic Hot-Cut pattern works, but real-world testing revealed edge cases where users were still frustrated. We evolved to a **state-based "Mute & Collect" pattern**.
+
+### The Problem: Conflicting Requirements
+
+| Requirement | Challenge |
+|-------------|-----------|
+| **Instant Feedback** | User expects AI to stop *immediately* when they speak ("Stop!") |
+| **Complete Context** | Server needs the *full sentence* ("Stop telling me about France, tell me about Germany") |
+
+### Failure Modes We Solved
+
+| Issue | Symptom | Root Cause |
+|-------|---------|------------|
+| **"Zombie" Voice** | AI detects interrupt but keeps playing for ~500ms | Buffered audio still in playback queue |
+| **"Cut-Off"** | System triggers too fast on "What—", AI responds "I don't understand" | Incomplete sentence sent to server |
+| **"Hand-Off Gap"** | Middle of sentence lost ("What ~~about~~ Germany?") | Mic stopped during mode switch |
+
+### The Solution: Mute First, Send Later
+
+**Key insight:** Separate the *mute action* (instant) from the *data send* (after user finishes speaking).
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│  STAGE 1: FAST TRIGGER ("The Shush")                                    │
+│  ─────────────────────────────────────                                  │
+│  • Detect: ~60ms of energy (2 frames)                                   │
+│  • Action: Set `stop_playback_event` → Speaker mutes INSTANTLY          │
+│  • Server: Receives NOTHING yet                                         │
+└─────────────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  STAGE 2: COLLECTION PHASE                                              │
+│  ──────────────────────────                                             │
+│  • State: COLLECTING (mic reads, no server sends)                       │
+│  • Buffer: Accumulate audio locally                                     │
+│  • Exit: ~800ms of silence detected                                     │
+└─────────────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  STAGE 3: BULK SEND                                                     │
+│  ──────────────────                                                     │
+│  • Bundle: Pre-roll + collected buffer = full sentence                  │
+│  • Send: Single `BargeInMessage` with complete audio                    │
+│  • Result: AI hears "What about Germany?" not "What—"                   │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+### Client-Level Changes Required
+
+Clients implementing barge-in **MUST** make these changes:
+
+#### 1. Dedicated Audio Input Thread
+
+Decouple mic reading from main loop to prevent sample loss:
+
+```python
+class AudioInputHandler:
+    def __init__(self):
+        self.mode = "MONITORING"  # or "COLLECTING"
+        self.buffer = []
+        self.stop_playback_event = threading.Event()
+    
+    def _run_loop(self):
+        """Always-on background thread - never stops reading mic"""
+        while True:
+            data = stream.read(CHUNK)
+            
+            if self.mode == "MONITORING":
+                if self.vad.detect_speech_start(data):  # Fast trigger
+                    self.stop_playback_event.set()      # INSTANT mute
+                    self.mode = "COLLECTING"
+            
+            elif self.mode == "COLLECTING":
+                self.buffer.append(data)
+                if self.vad.detect_silence(data):       # Slow release
+                    self.send_barge_in(self.buffer)
+                    self.buffer = []
+                    self.mode = "MONITORING"
+```
+
+#### 2. Two-Stage VAD Sensitivity
+
+Use different thresholds for triggering vs. completing:
+
+| State | VAD Sensitivity | Frames | Purpose |
+|-------|-----------------|--------|---------|
+| **MONITORING** | High (fast trigger) | 2 (~60ms) | Detect speech *start* → mute instantly |
+| **COLLECTING** | Low (slow release) | 12 (~800ms) | Wait for *long pause* → ensure sentence complete |
+
+#### 3. Kill Switch for Playback
+
+Thread-safe event flag to stop audio immediately:
+
+```python
+def process_and_play_audio(self, chunk):
+    """Called by playback loop - checks kill switch before every write"""
+    if self.stop_playback_event.is_set():
+        return  # Drop audio, don't write to speaker
+    self.stream.write(chunk)
+```
+
+### Updated Settings (v1.6.1)
+
+| Parameter | v1.6.0 | v1.6.1 (Mute & Collect) | Reason |
+|-----------|--------|-------------------------|--------|
+| `TRIGGER_FRAMES` | 3 | **2** (~60ms) | Faster mute reaction |
+| `SILENCE_FRAMES` | - | **12** (~800ms) | Wait for full sentence |
+| `PREROLL_BUFFER` | 15 chunks | **20** (~600ms) | Capture more context |
+
+---
+
 ## Adaptive VAD Algorithm
 
 The Smart VAD tracks background noise and requires sustained speech to trigger:

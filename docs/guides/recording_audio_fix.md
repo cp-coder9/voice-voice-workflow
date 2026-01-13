@@ -15,14 +15,27 @@ We use a **Virtual Audio Driver (BlackHole)** to create a dedicated digital pipe
 
 ```mermaid
 graph TD
-    AI[AI Response (16kHz)] -->|Python Resampler| PY[Python Client (Upscale to 48kHz)]
-    PY -->|Output| MOD[Multi-Output Device]
-    MOD -->|Path A| BH[BlackHole 2ch Driver]
-    MOD -->|Path B| SPK[Headphones/Speakers]
-    BH -->|Input| REC[Loom / OBS / Zoom]
-    SPK -->|Input| EAR[User Ears]
-
+    subgraph "Your Voice (Input)"
+        MIC[Physical Microphone] -->|Input| AGG[Aggregate Device]
+    end
+    
+    subgraph "AI Voice (Output)"
+        AI[AI Response 16kHz] -->|Python Resampler| PY[Python Client 48kHz]
+        PY -->|Output| MOD[Multi-Output Device]
+        MOD -->|Path A| BH[BlackHole 2ch]
+        MOD -->|Path B| SPK[Headphones]
+    end
+    
+    BH -->|Input| AGG
+    AGG -->|Combined Stream| REC[Loom / OBS / Zoom]
+    SPK --> EAR[Your Ears]
 ```
+
+**Two MIDI Devices Required:**
+| Device | Type | Purpose |
+|--------|------|---------|
+| `AI Recording Mode` | Multi-Output | Split AI voice → BlackHole + Headphones |
+| `Recording Input` | Aggregate | Combine Your Mic + BlackHole → Loom |
 
 ---
 
@@ -53,27 +66,49 @@ pip install numpy scipy pyaudio
 
 ## 3. MacOS Audio Configuration
 
-You must create a "Multi-Output Device" to split the audio stream.
+You need **two** virtual devices in Audio MIDI Setup:
+1. **Multi-Output Device** - Splits AI voice to BlackHole + your ears
+2. **Aggregate Device** - Combines your mic + AI voice for recording
 
-1. Open **Audio MIDI Setup** (`Cmd + Space` -> Type "Audio MIDI").
-2. Click **+** (Bottom Left) -> **Create Multi-Output Device**.
+### Step A: Create Multi-Output Device (for Speaker)
+
+1. Open **Audio MIDI Setup** (`Cmd + Space` → Type "Audio MIDI").
+2. Click **+** (Bottom Left) → **Create Multi-Output Device**.
 3. **Check these boxes** (Order matters):
-* [x] **BlackHole 2ch** (The recording pipe)
-* [x] **Your Headphones/Speakers** (The monitoring device)
-
+   * [x] **BlackHole 2ch** (The recording pipe)
+   * [x] **Your Headphones/Speakers** (The monitoring device)
 
 4. **Settings:**
-* **Master Device:** Set to your *Headphones*.
-* **Drift Correction:** Check the box next to **BlackHole 2ch**.
-* **Sample Rate:** Ensure all devices are set to **48.0 kHz**.
+   * **Master Device:** Set to your *Headphones*.
+   * **Drift Correction:** Check the box next to **BlackHole 2ch**.
+   * **Sample Rate:** Ensure all devices are set to **48.0 kHz**.
 
+5. **Rename:** Right-click → Name the device `AI Recording Mode`.
 
-5. **Rename:** Name the device `AI Recording Mode`.
+### Step B: Create Aggregate Device (for Mic + AI Combined)
 
-**To Record:**
+This is the missing piece! To record **both sides of the conversation** (your voice + AI voice):
 
-* **Mac Sound Output:** Select `AI Recording Mode`.
-* **Loom/OBS Mic Input:** Select `BlackHole 2ch`.
+1. In **Audio MIDI Setup**, click **+** → **Create Aggregate Device**.
+2. **Check these boxes:**
+   * [x] **Your Physical Microphone** (MacBook Mic, AirPods, USB Mic, etc.)
+   * [x] **BlackHole 2ch** (The AI voice routed from Multi-Output)
+
+3. **Settings:**
+   * **Clock Source:** Set to your *Physical Microphone*.
+   * **Drift Correction:** Check the box next to **BlackHole 2ch**.
+   * **Sample Rate:** Ensure set to **48.0 kHz**.
+
+4. **Rename:** Right-click → Name the device `Recording Input`.
+
+### Final Recording Setup
+
+| Setting | Value | Why |
+|---------|-------|-----|
+| **Mac Sound Output** | `AI Recording Mode` | AI voice goes to BlackHole + Headphones |
+| **Loom/OBS Mic Input** | `Recording Input` | Captures Your Mic + AI Voice together |
+
+> **Note:** If you only want to record the AI voice (not your mic), set Loom Mic to `BlackHole 2ch` directly instead of the Aggregate Device.
 
 ---
 
@@ -131,8 +166,11 @@ resampled_data = scipy.signal.resample(audio_data, new_length)
 | **Voice is "Monster" (Slow)** | Code expects 16k audio, but AI sent 24k. | Change `TTS_INPUT_RATE` to `24000`. |
 | **Metallic "Kirr" / Static** | Sample Rate mismatch or Buffer Underrun. | Ensure `SPEAKER_RATE` = 48000 and `CHUNK_SIZE` >= 1024. |
 | **I can't hear anything** | Multi-Output Device not active. | In Mac Sound settings, select `AI Recording Mode`. |
-| **Loom records silence** | Loom is listening to wrong Mic. | Set Loom Mic to `BlackHole 2ch` (NOT the Multi-Output). |
+| **Loom records silence** | Loom is listening to wrong Mic. | Set Loom Mic to `Recording Input` or `BlackHole 2ch`. |
 | **Volume keys don't work** | Normal behavior for Multi-Output. | Use the volume slider inside the specific app (YouTube, etc). |
+| **Only AI voice recorded (no me)** | Using BlackHole directly, not Aggregate. | Set Loom Mic to `Recording Input` (the Aggregate Device). |
+| **Only my voice recorded (no AI)** | BlackHole not in Aggregate, or Multi-Output not active. | Verify both devices in Audio MIDI Setup; ensure Mac Output = `AI Recording Mode`. |
+| **Echo in recording** | Mic picking up speaker bleed. | Use headphones, or lower speaker volume. |
 
 ---
 

@@ -1,0 +1,70 @@
+# MIG Configuration for Voice Workflow
+#
+# This ConfigMap defines MIG profiles for the GPU Operator's MIG Manager.
+# Apply with: kubectl apply -f k8s/infra/mig-config.yaml
+#
+# After applying, label the node with desired config:
+#   kubectl label nodes <node-name> nvidia.com/mig.config=custom-config --overwrite
+#
+# See docs/guides/MIG_SETUP.md for complete setup instructions.
+#
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: custom-mig-config
+  namespace: gpu-operator
+data:
+  config.yaml: |
+    version: v1
+    mig-configs:
+      # ============================================================
+      # all-disabled: Disable MIG on all GPUs (full GPU mode)
+      # ============================================================
+      all-disabled:
+        - devices: all
+          mig-enabled: false
+
+      # ============================================================
+      # custom-config: Voice Workflow optimized layout
+      # - GPU 0: 2x 3g.40gb MIG instances (ASR + TTS)
+      # - GPU 1,2: Full GPUs (LLM + scaling headroom)
+      # ============================================================
+      custom-config:
+        - devices: [0]
+          mig-enabled: true
+          mig-devices:
+            "3g.40gb": 2
+        - devices: [1,2]
+          mig-enabled: false
+
+      # ============================================================
+      # all-3g.40gb: 2x 3g.40gb on every GPU
+      # Use case: Multiple ASR/TTS instances per GPU
+      # ============================================================
+      all-3g-40gb:
+        - devices: all
+          mig-enabled: true
+          mig-devices:
+            "3g.40gb": 2
+
+      # ============================================================
+      # all-7g.80gb: Single full-GPU equivalent per GPU
+      # Use case: Large models that need near-full GPU
+      # ============================================================
+      all-7g-80gb:
+        - devices: all
+          mig-enabled: true
+          mig-devices:
+            "7g.80gb": 1
+
+      # ============================================================
+      # balanced: Mixed sizes for different workloads
+      # Use case: Mix of small and large models
+      # ============================================================
+      balanced:
+        - devices: all
+          mig-enabled: true
+          mig-devices:
+            "1g.10gb": 2
+            "2g.20gb": 1
+            "3g.40gb": 1

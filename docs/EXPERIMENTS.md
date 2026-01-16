@@ -386,3 +386,385 @@ Grafana dashboard "🪙 Token Usage & Optimization (Source: NIM Metrics)" panels
 - **Branch**: `experiment/tts-voice`
 - **Note**: Current stack uses Magpie TTS NIM (multilingual)
 
+---
+
+## Research & Publication Experiments
+
+Experiments designed to understand emerging tech deeply, with potential for external publication (blogs, white papers, conference talks).
+
+### Publication Potential Matrix
+
+| Experiment | Best Venue | Timeline | Effort | Impact |
+|------------|------------|----------|--------|--------|
+| DRA for Voice AI | KubeCon 2026 | Q2-Q3 | High | 🔥🔥🔥🔥🔥 |
+| Disaggregated Serving | KubeCon / GTC | Q2-Q3 | High | 🔥🔥🔥🔥🔥 |
+| LLM Scaling Laws | White Paper / Interspeech | Q2 | Medium | 🔥🔥🔥🔥 |
+| HPA Cold Start Analysis | KubeCon / Blog | Q1-Q2 | Low | 🔥🔥🔥🔥 |
+| Speculative Decoding | NVIDIA Blog | Q1 | Medium | 🔥🔥🔥 |
+| Streaming ASR→LLM | Blog / Talk | Q2 | High | 🔥🔥🔥 |
+| Semantic Caching | Blog | Q1 | Low | 🔥🔥 |
+| Quantization Trade-offs | Blog | Q1 | Low | 🔥🔥 |
+
+---
+
+### 6. Disaggregated Serving (Prefill-Decode Separation)
+
+**Branch**: `experiment/disaggregated-serving`  
+**Publication Target**: KubeCon / NVIDIA GTC / MLOps World  
+**Novelty**: ⭐⭐⭐⭐ High
+
+**Concept**: Modern LLM inference has two phases with different compute characteristics:
+- **Prefill**: Compute-bound, batches well, high GPU utilization (processing prompt)
+- **Decode**: Memory-bound, sequential, lower utilization (generating tokens)
+
+**Hypothesis**: Separating prefill and decode to different GPU pools can improve throughput by 2-3x under load while reducing P99 latency.
+
+**Test Matrix**:
+
+| Configuration | Setup | Expected Benefit |
+|---------------|-------|------------------|
+| Baseline | Single NIM handles both phases | Current behavior |
+| Disaggregated | Prefill GPU(s) + Decode GPU(s) | Higher throughput, lower P99 |
+
+**Key Metrics**:
+- TTFT (Time To First Token) - should improve with dedicated prefill
+- Token throughput under load
+- GPU utilization per phase
+- P99 latency under contention
+
+**Implementation Options**:
+- vLLM has experimental disaggregated prefill support
+- TensorRT-LLM has similar capabilities
+- Check if NIM exposes this configuration via environment variables
+
+**Publication Angle**: *"Disaggregated LLM Serving for Sub-Second Voice AI: Lessons from Production"*
+
+**Why It's Publishable**:
+- Kubernetes-native story (scheduling, resource allocation)
+- Novel application of research concept to production voice workload
+- Clear before/after metrics
+- Combines ML infra + real-time systems
+
+---
+
+### 7. Dynamic Resource Allocation (DRA) for Voice AI
+
+**Branch**: `experiment/dra-migration`  
+**Publication Target**: KubeCon (primary), CNCF Case Study  
+**Novelty**: ⭐⭐⭐⭐⭐ Very High  
+**Related**: [DRA_BRAINSTORM.md](guides/DRA_BRAINSTORM.md)
+
+**Concept**: Replace static MIG partitioning with K8s Dynamic Resource Allocation for flexible GPU scheduling.
+
+**Current State (Static MIG)**:
+```yaml
+# Pod requests fixed MIG profile
+resources:
+  limits:
+    nvidia.com/mig-3g.40gb: "1"
+```
+
+**Target State (DRA)**:
+```yaml
+# Pod requests by attributes
+draResources:
+  devices:
+    - name: gpu-slice
+      attributeSelectors:
+        - key: memory
+          operator: GreaterThanOrEqual
+          value: "10Gi"
+```
+
+**Hypothesis**: DRA provides more flexible GPU allocation, better resource utilization, and declarative configuration vs manual MIG labels.
+
+**Test Plan**:
+1. Lab-test DRA on separate K8s 1.33+ cluster
+2. Migrate ASR NIM first (lowest risk)
+3. Compare scheduling flexibility and resource utilization
+4. Document BCM interaction issues
+
+**Key Metrics**:
+- GPU utilization before/after
+- Scheduling latency for pods
+- Configuration complexity (lines of YAML, manual steps)
+- Failure modes during reconfiguration
+
+**Publication Angle**: *"From Static MIG to Dynamic Resource Allocation: A Voice AI Migration Story"*
+
+**Why It's Publishable**:
+- DRA is brand new (K8s 1.33+), timing is perfect
+- Real production constraints (BCM conflicts, MIG geometry)
+- Compares old paradigm vs new paradigm with data
+- NVIDIA + K8s SIG would co-promote
+
+**Prerequisites**:
+- [ ] K8s 1.33+ cluster available
+- [ ] GPU Operator 25.3.x+
+- [ ] NIM Operator 3.0.x+
+
+---
+
+### 8. Scaling Laws for Voice-Optimized LLMs
+
+**Branch**: `experiment/scaling-laws`  
+**Publication Target**: White Paper / Interspeech / arXiv  
+**Novelty**: ⭐⭐⭐⭐ High
+
+**Concept**: Find the optimal model size for voice latency constraints. Voice has unique requirements: latency matters more than throughput, responses are short, quality plateau may be lower than general-purpose LLMs.
+
+**Hypothesis**: There's a sweet spot between model capability and response speed for voice. Smaller models may be "good enough" for conversational use cases.
+
+**Test Matrix**:
+
+| Model | Size | Expected TTFT | Expected Quality | Voice Suitability |
+|-------|------|---------------|------------------|-------------------|
+| Qwen 2.5 0.5B | Tiny | ~20ms | 62% | ⭐⭐ |
+| Qwen 2.5 1.5B | Small | ~45ms | 78% | ⭐⭐⭐ |
+| Qwen 2.5 3B | Medium | ~85ms | 89% | ⭐⭐⭐⭐ |
+| Qwen 2.5 7B | Current | ~150ms | 94% | ⭐⭐⭐⭐ |
+| Qwen 2.5 14B | Large | ~320ms | 96% | ⭐⭐⭐ (too slow) |
+
+**Quality Evaluation**:
+- Response relevance (human eval or LLM-as-judge)
+- Conciseness (shorter is better for voice)
+- Factual accuracy
+- Conversation coherence over 5 turns
+
+**Key Research Questions**:
+1. At what model size does voice assistant quality plateau?
+2. What's the TTFT vs quality tradeoff curve?
+3. Do voice-specific fine-tuned smaller models beat generic larger models?
+
+**Publication Angle**: *"Scaling Laws for Conversational Voice AI: Finding the Latency-Quality Pareto Frontier"*
+
+**Why It's Publishable**:
+- Produces reusable scaling curves
+- Actionable recommendations by use case
+- Reproducible methodology
+- Industry-wide interest ("which model size?")
+
+---
+
+### 9. HPA Cold Start Problem for LLM Pods
+
+**Branch**: `experiment/hpa-cold-start`  
+**Publication Target**: KubeCon / CNCF Blog / Technical Blog  
+**Novelty**: ⭐⭐⭐ Medium (known problem, rare production data)
+
+**Concept**: Document and solve the LLM pod warm-up problem during HPA scale events.
+
+**Problem Statement** (from v1.7.0 load testing):
+```
+When HPA scales LLM from 1→2 replicas:
+- New pod takes ~6 minutes to become ready (loading 7B model into GPU)
+- K8s may route requests to not-fully-ready pod
+- Result: DEADLINE_EXCEEDED errors spike
+
+Evidence:
+- v1.6.0 (no HPA scale): 98.4% success rate
+- v1.7.0 (HPA scaled): 95.4% success rate (31 errors)
+```
+
+**Hypothesis**: Proper readiness gates and/or warm pools can eliminate cold-start errors during scale events.
+
+**Solutions to Test**:
+
+| Solution | Complexity | Expected Improvement |
+|----------|------------|----------------------|
+| Better readinessProbe | Low | Prevent routing to cold pods |
+| Warm pool (standby pod) | Medium | Instant scale from warm |
+| Graceful degradation (queue) | High | Zero errors, higher latency |
+| Smaller model (faster load) | Medium | Reduce 6min → 2min |
+
+**Key Metrics**:
+- Error rate during scale events
+- Time from HPA trigger to pod ready
+- Request latency during scale-up window
+
+**Publication Angle**: *"The 6-Minute Gap: Solving LLM Cold Start for Kubernetes HPA"*
+
+**Why It's Publishable**:
+- Universal problem for anyone running LLMs on K8s
+- You have real production data (not synthetic)
+- Actionable solutions with tradeoffs
+- Failure stories are valuable
+
+---
+
+### 10. Speculative Decoding for Voice Latency
+
+**Branch**: `experiment/speculative-decoding`  
+**Publication Target**: NVIDIA Developer Blog / Technical Blog  
+**Novelty**: ⭐⭐⭐ Medium (technique known, voice application newer)
+
+**Concept**: Use small "draft" model to propose N tokens, large model verifies in parallel. Output is mathematically identical to large model alone.
+
+**Configuration**:
+- **Draft Model**: Qwen 0.5B or 1.5B (~4x faster)
+- **Target Model**: Qwen 2.5 7B (current production)
+- **Speculation Length**: 4-8 tokens
+
+**Hypothesis**: Can reduce token generation time by 30-50% with zero quality loss.
+
+**Key Metrics**:
+- Acceptance rate (how often draft tokens are correct)
+- TTFT impact (draft model adds small latency to first token)
+- Total generation time (expect 30-50% reduction)
+- Tokens per second throughput
+
+**Voice-Specific Consideration**: TTFT matters more than total time for voice. Need to ensure draft model overhead doesn't hurt TTFT.
+
+**Implementation Check**:
+- [ ] Verify NIM supports speculative decoding
+- [ ] Check vLLM/TensorRT-LLM configuration options
+- [ ] Identify compatible draft models
+
+**Publication Angle**: *"Speculative Decoding for Voice AI: 50% Faster Without Sacrificing Quality"*
+
+---
+
+### 11. Streaming ASR → LLM Pipeline (Early Start)
+
+**Branch**: `experiment/streaming-asr-llm`  
+**Publication Target**: Technical Blog / Conference (if successful)  
+**Novelty**: ⭐⭐⭐⭐ High (tricky to get right)
+
+**Concept**: Start LLM inference BEFORE ASR is complete using partial transcripts.
+
+**Current Flow**:
+```
+[User speaks 2s] → [ASR waits] → [ASR returns full text] → [LLM starts]
+                                  ↑ ~500-1000ms wait
+```
+
+**Proposed Flow**:
+```
+[User speaks] → [ASR streams partial] → [LLM processes partial] → [LLM continues]
+                ↑ Start LLM immediately with partial
+```
+
+**Hypothesis**: Can save 500ms+ off TTFT for longer utterances.
+
+**Risks**:
+- Partial transcripts may be wrong (ASR corrects as more audio arrives)
+- LLM may generate based on wrong context
+- Need rollback/correction strategy
+
+**Test Plan**:
+1. Measure ASR partial stability (how often does it change?)
+2. Implement with rollback on ASR correction
+3. Measure net latency gain vs error rate
+
+**Publication Angle**:
+- Success: *"Streaming ASR to LLM: Shaving 500ms Off Voice Response Time"*
+- Failure: *"Why We Couldn't Stream ASR to LLM (And What We Learned)"*
+
+**Note**: Failure stories are valuable too! KubeCon loves "we tried X and it didn't work" talks.
+
+---
+
+### 12. Semantic Caching for Voice Queries
+
+**Branch**: `experiment/semantic-caching`  
+**Publication Target**: Technical Blog  
+**Novelty**: ⭐⭐⭐ Medium
+
+**Concept**: Cache LLM responses for semantically similar queries. Voice assistants get many similar questions.
+
+**Examples**:
+- "What's the weather?" ≈ "How's the weather?" ≈ "Weather today?"
+- "Set a timer for 5 minutes" ≈ "Timer 5 minutes" ≈ "5 minute timer"
+
+**Implementation**:
+1. Embed incoming query (sentence transformer)
+2. Similarity search against cache (vector DB or simple cosine)
+3. If similarity > 0.95, return cached response
+4. Otherwise, generate and cache
+
+**Hypothesis**: Can achieve 30-40% cache hit rate for common voice queries, dramatically reducing P50 latency.
+
+**Key Metrics**:
+- Cache hit rate
+- Quality of cached responses (user satisfaction)
+- P50/P95 latency with caching enabled
+- Cache storage size over time
+
+**Publication Angle**: *"Cache Hit Rate 40%: Semantic Caching for Voice Assistant Queries"*
+
+---
+
+### 13. Quantization Trade-offs (INT8/INT4/FP8)
+
+**Branch**: `experiment/quantization`  
+**Publication Target**: Technical Blog / Internal Report  
+**Novelty**: ⭐⭐ Low (well-studied, but voice-specific data is useful)
+
+**Concept**: Test quality degradation vs speed improvement at different precisions on YOUR voice workload.
+
+**Test Matrix**:
+
+| Precision | Memory | Speed | Expected Quality Loss |
+|-----------|--------|-------|----------------------|
+| FP16 | 100% | 1x | Baseline |
+| INT8 | 50% | 1.5-2x | ~0-2% |
+| INT4 | 25% | 2-3x | ~5% |
+| FP8 (H100 only) | 50% | 2x | Minimal |
+
+**Voice-Specific Consideration**: Quality loss may be acceptable for casual conversation but not for knowledge retrieval. Test on YOUR actual prompts and use cases.
+
+**Key Metrics**:
+- Response quality (human eval)
+- TTFT and total latency
+- GPU memory usage
+- Throughput (tokens/sec)
+
+**Publication Angle**: *"INT8 vs FP16 for Voice Assistants: When 2x Speed is Worth 2% Quality Loss"*
+
+---
+
+### 14. KV Cache Offloading for Long Conversations
+
+**Branch**: `experiment/kv-offload`  
+**Publication Target**: Technical Blog  
+**Novelty**: ⭐⭐⭐ Medium
+
+**Concept**: Offload older KV cache to CPU RAM or NVMe to support longer conversations without GPU memory exhaustion.
+
+**Current Limitation**: 5-turn window (SESSION_MAX_TURNS=5) is partially to manage KV cache size.
+
+**Test Options**:
+- PagedAttention with CPU offload
+- Tiered storage: GPU (recent) → CPU (older) → SSD (very old)
+- Aggressive KV cache compression
+
+**Hypothesis**: Can extend conversation window to 20+ turns with minimal latency penalty for voice (short responses anyway).
+
+**Voice-Specific Advantage**: Your responses are ~35 tokens avg (P50). KV cache per turn is small. Could keep many turns hot.
+
+---
+
+## Conference Deadlines to Track
+
+| Conference | Topic Fit | CFP Opens | Event Date |
+|------------|-----------|-----------|------------|
+| **KubeCon EU 2026** | DRA, K8s GPU, HPA | ~Dec 2025 | March 2026 |
+| **KubeCon NA 2026** | DRA, Scaling | ~June 2026 | Nov 2026 |
+| **NVIDIA GTC 2026** | All GPU/AI | ~Jan 2026 | March 2026 |
+| **Interspeech 2026** | Voice/Speech | ~March 2026 | Sept 2026 |
+| **MLOps World** | Production ML | Rolling | Various |
+
+---
+
+## Recommended Blog Series
+
+**4-Part "Production Voice AI" Series**:
+
+| # | Title | Based On | Effort |
+|---|-------|----------|--------|
+| 1 | *"Filler Audio: Why 'Hmm...' Makes Voice AI Feel Human"* | v1.5.0 feature | Low |
+| 2 | *"Barge-In Done Right: The Hot-Cut Pattern"* | v1.6.0 feature | Low |
+| 3 | *"Phrase-Level TTS: 200ms Faster Without Losing a Word"* | v1.7.0 feature | Low |
+| 4 | *"The 6-Minute Problem: LLM Cold Start on Kubernetes"* | HPA issue | Medium |
+
+**Target**: Personal/company blog → syndicate to dev.to, Medium, CNCF blog

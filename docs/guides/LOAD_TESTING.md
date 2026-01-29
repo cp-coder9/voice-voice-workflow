@@ -2,6 +2,30 @@
 
 End-to-end load testing for the Voice Gateway pipeline.
 
+> ⚠️ **Known Issues with Current Metrics** (January 2026)
+> 
+> The current measurement system has **18 identified problems**. See:
+> - 📊 **[Measurement Problems Analysis](MEASUREMENT_PROBLEMS_ANALYSIS.md)** — Full breakdown with Priority Matrix
+> - 🔧 **[Load Test Metrics v2](features/LOAD_TEST_METRICS_V2.md)** — Implementation plan (expanded with quality/UX metrics)
+> 
+> | Issue | Impact | Status |
+> |-------|--------|--------|
+> | Negative latency values | Data invalid for some metrics | 🔴 Critical |
+> | Queue time conflated with compute | Can't diagnose bottlenecks | 🔴 Critical |
+> | E2E anchor points wrong | Not comparable to industry | 🔴 Critical |
+> | Missing TTFT/ITL token metrics | Can't characterize LLM | 🟠 High |
+> | No first-sentence latency | Missing UX-critical metric | 🟠 High |
+> | No TTS TTFB separation | Can't optimize TTS | 🟠 High |
+> | No RTFX throughput | Can't compare to real-time | 🟠 High |
+> | No audio duration normalization | Results not comparable | 🟠 High |
+> | No intermediate vs final ASR | Can't evaluate speculative | 🟠 High |
+> | Only min/max/avg (no percentiles) | Can't track P95/P99 for SLAs | 🟠 High |
+> | No GPU metrics correlation | Missing resource data | 🟡 Medium |
+> | No time-series data | Can't see degradation | 🟡 Medium |
+> | **No quality metrics (WER/MOS)** | Can't detect ASR/TTS degradation | 🔵 NEW |
+> | **No UX latency targets (TTFW)** | Can't verify <400ms first word | 🔵 NEW |
+> | **No conversation-level metrics** | Missing turn completion rates | 🔵 NEW |
+
 ## Benchmark Results (January 11, 2026 - v1.7.0 with Phrase-Level TTS + HPA Fix)
 
 | Scenario | Users | Requests | Success Rate | P50 | P95 | P99 | Throughput |

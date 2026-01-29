@@ -1,6 +1,6 @@
 # Project Roadmap
 
-> **Last Updated**: 2026-01-11  
+> **Last Updated**: 2026-01-29  
 > **Current Version**: 1.7.0 (Phrase-Level TTS)
 
 ## Overview
@@ -18,10 +18,20 @@ What we're working on right now.
 
 | Feature | Priority | Effort | Detail |
 |---------|----------|--------|--------|
+| **Load Test Metrics v2** | 🔴 Critical | 3-5 days | [→](guides/features/LOAD_TEST_METRICS_V2.md) |
 | Telephony Interface | 🔴 High | 2-3 days | [→](guides/features/TELEPHONY_INTERFACE.md) |
 | Adaptive Response Length | 🟠 High | 0.5 day | [→](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |
 
 ### Why This Next?
+
+**Load Test Metrics v2** 🆕 - Critical fix for broken measurement system. Current load tests produce **invalid data** (negative latencies) and conflate queue time with compute time. Without proper metrics, we can't:
+- Diagnose the "6.2x ASR latency" issue (likely queue wait, not compute)
+- Track industry-standard metrics (TTFT, ITL, RTFX)
+- Compare against NVIDIA benchmarks
+- Set accurate SLAs
+
+📊 **[Full Problem Analysis](guides/MEASUREMENT_PROBLEMS_ANALYSIS.md)** — 15 identified problems with Priority Matrix  
+🔧 **[Implementation Plan](guides/features/LOAD_TEST_METRICS_V2.md)** — Phase-by-phase fix with target JSON schema
 
 **Telephony Interface** - Add phone-based testing alongside existing mic client. Uses open-source stack (FreeSWITCH + Linphone) for realistic telephony simulation on laptop without cellular network. Both interfaces coexist, connecting to the same Voice Gateway.
 
@@ -71,12 +81,15 @@ Ideas and direction. Not committed, order may change.
 - [ ] OpenTelemetry Tracing
 - [ ] Alerting (PagerDuty/Slack)
 
-### Testing
-- [ ] Endurance testing (4-8 hour runs)
-- [ ] Component isolation tests
-- [ ] Failure injection
+### Testing & Observability
+- [ ] ~~Load Test Metrics v2~~ - 🚧 **In Progress** - State-of-the-art benchmarking ([detail](guides/features/LOAD_TEST_METRICS_V2.md))
+- [ ] Endurance testing (4-8 hour runs) - Requires Load Test Metrics v2
+- [ ] Component isolation tests - ASR, LLM, TTS benchmarked separately
+- [ ] Failure injection (chaos engineering)
 - [ ] **HPA scaling behavior tests** - Validate error rates during scale-up/down events
 - [ ] **Barge-in "Mute & Collect" tests** - Validate full sentence capture, zombie voice prevention, hand-off gap elimination
+- [ ] GPU metrics correlation - Link latency to GPU utilization/memory
+- [ ] Time-series analysis - Latency over ramp-up for HPA tuning
 
 ---
 
@@ -100,6 +113,41 @@ Completed in last 30 days. Full history in [CHANGELOG.md](../CHANGELOG.md).
 ## ⚠️ Known Issues & Technical Debt {#known-issues}
 
 Issues discovered during testing that need future attention.
+
+### 🔥 Load Test Measurement System Broken (CRITICAL)
+
+**Discovered**: 2026-01-29 during analysis of exp1_baseline_heavy_v2.json  
+**Impact**: All load test metrics are unreliable; can't diagnose performance issues
+
+#### Problem
+
+The current load test measurement system has fundamental flaws:
+
+| Bug | Evidence | Root Cause |
+|-----|----------|------------|
+| **Negative latencies** | `e2e.min: -8.41s`, `llm_ttft.min: -9.74s` | Sequential timing model vs streaming pipeline |
+| **Queue ≠ Compute** | "6.2x ASR latency" is mostly queue wait | All latency lumped together |
+| **Missing metrics** | No TTFT, ITL, RTFX, token counts | Not aligned with industry standards |
+| **No percentiles** | Only min/max/avg | Can't track P95/P99 for SLAs |
+
+#### Why It Matters
+
+Without accurate metrics:
+- Can't identify bottlenecks (is it ASR, LLM, or TTS?)
+- Can't compare against NVIDIA benchmarks
+- Can't set or validate SLAs
+- Research experiments are invalid
+
+#### Solution
+
+📊 **[Full Problem Analysis](guides/MEASUREMENT_PROBLEMS_ANALYSIS.md)** — Complete 15-problem breakdown with industry references  
+🔧 **[Load Test Metrics v2](guides/features/LOAD_TEST_METRICS_V2.md)** — Implementation plan including:
+- Event-based timestamps (never negative)
+- Queue vs compute separation
+- NVIDIA-standard metrics (TTFT, ITL, RTFX)
+- Full percentile distribution
+
+---
 
 ### 🔥 LLM Cold Start / Warm-up Time (HIGH PRIORITY)
 
@@ -170,6 +218,7 @@ All features have detailed implementation specs in `docs/guides/features/`:
 | Filler Audio | ✅ Done (v1.5.0) | [FILLER_AUDIO_ACKNOWLEDGMENT.md](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md) |
 | Barge-In | ✅ Done (v1.6.0) | [BARGE_IN_SUPPORT.md](guides/features/BARGE_IN_SUPPORT.md) |
 | Phrase-Level TTS | ✅ Done (v1.7.0) | [PHRASE_LEVEL_TTS.md](guides/features/PHRASE_LEVEL_TTS.md) |
+| **Load Test Metrics v2** | 🚧 In Progress | [LOAD_TEST_METRICS_V2.md](guides/features/LOAD_TEST_METRICS_V2.md) |
 | Telephony Interface | 🚧 In Progress | [TELEPHONY_INTERFACE.md](guides/features/TELEPHONY_INTERFACE.md) |
 | Adaptive Length | 📋 Planned | [ADAPTIVE_RESPONSE_LENGTH.md](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |
 | Voice Prosody | 📋 Planned | [VOICE_PROSODY_WARMTH.md](guides/features/VOICE_PROSODY_WARMTH.md) |

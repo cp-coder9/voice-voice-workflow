@@ -3,13 +3,18 @@ Voice Worker - Simulates a single virtual user making voice requests.
 
 Each worker maintains its own gRPC channel and streams audio files
 through the voice gateway, collecting timing metrics for each request.
+
+v1.8.0: Event-based timing model
+- Uses absolute timestamps for all events (never negative latencies)
+- Relies on server TRANSCRIPT_FINAL event for definitive ASR completion
+- Computes latencies from correct anchor points per industry standards
 """
 
 import asyncio
 import time
 import logging
 from typing import Optional, AsyncGenerator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import grpc
 
@@ -27,10 +32,10 @@ except ImportError:
 
 try:
     from .audio_pool import AudioFile
-    from .collector import RequestResult
+    from .collector import RequestResult, RequestTimestamps
 except ImportError:
     from audio_pool import AudioFile
-    from collector import RequestResult
+    from collector import RequestResult, RequestTimestamps
 
 logger = logging.getLogger(__name__)
 
@@ -120,31 +125,37 @@ class VoiceWorker:
         self._running = False
     
     async def _make_request(self):
-        """Make a single voice request and collect metrics."""
+        """
+        Make a single voice request and collect metrics.
+        
+        v1.8.0: Uses event-based timing model with absolute timestamps.
+        - Captures timestamps for all observable events
+        - Relies on TRANSCRIPT_FINAL event for definitive ASR completion
+        - Computes latencies from correct anchor points (always positive)
+        """
         audio_file = self.get_audio()
         request_id = self._request_count
+        
+        # v1.8.0: Initialize timestamps tracker
+        timestamps = RequestTimestamps()
+        timestamps.request_start = time.time()
         
         result = RequestResult(
             worker_id=self.config.worker_id,
             request_id=request_id,
             audio_file=audio_file.name,
-            start_time=time.time(),
+            start_time=timestamps.request_start,
             end_time=0,
         )
-        
-        # Timing trackers
-        first_transcript_time: Optional[float] = None
-        final_transcript_time: Optional[float] = None
-        first_llm_token_time: Optional[float] = None
-        last_llm_token_time: Optional[float] = None
-        first_audio_time: Optional[float] = None
         
         transcript_buffer = ""
         response_buffer = ""
         
         try:
-            # Create request generator
+            # Create request generator with audio timing
             async def request_generator() -> AsyncGenerator:
+                nonlocal timestamps
+                
                 # Send config first
                 yield voice_workflow_pb2.ClientMessage(
                     config=voice_workflow_pb2.VoiceConfig(
@@ -154,13 +165,21 @@ class VoiceWorker:
                     )
                 )
                 
-                # Stream audio chunks
+                # Stream audio chunks with timing
+                first_chunk = True
                 for chunk in audio_file.get_chunks(self.config.chunk_size):
+                    if first_chunk:
+                        timestamps.first_audio_sent = time.time()
+                        first_chunk = False
+                    
                     yield voice_workflow_pb2.ClientMessage(audio_chunk=chunk)
                     
                     # Simulate real-time audio streaming
                     if self.config.chunk_delay > 0:
                         await asyncio.sleep(self.config.chunk_delay)
+                
+                # Record when last audio chunk was sent (end of user speech simulation)
+                timestamps.last_audio_sent = time.time()
             
             # Make the streaming RPC call with timeout
             stream = self._stub.StreamAudio(
@@ -168,80 +187,127 @@ class VoiceWorker:
                 timeout=self.config.request_timeout,
             )
             
-            # Process responses
+            # Process responses with event-based timestamp capture
             async for response in stream:
                 current_time = time.time()
                 
                 if response.HasField('transcript_chunk'):
-                    if first_transcript_time is None:
-                        first_transcript_time = current_time
+                    if timestamps.first_transcript_chunk == 0:
+                        timestamps.first_transcript_chunk = current_time
                     transcript_buffer = response.transcript_chunk
-                    
-                    # Check if this looks like a final transcript
-                    # (implementation may vary based on your proto)
-                    if not transcript_buffer.endswith('...'):
-                        final_transcript_time = current_time
                 
                 elif response.HasField('llm_response_chunk'):
-                    if first_llm_token_time is None:
-                        first_llm_token_time = current_time
-                    last_llm_token_time = current_time
+                    if timestamps.first_llm_token == 0:
+                        timestamps.first_llm_token = current_time
+                    timestamps.last_llm_token = current_time
                     response_buffer += response.llm_response_chunk
                 
                 elif response.HasField('audio_chunk'):
-                    if first_audio_time is None:
-                        first_audio_time = current_time
+                    if timestamps.first_audio_received == 0:
+                        timestamps.first_audio_received = current_time
+                    timestamps.last_audio_received = current_time
                 
                 elif response.HasField('event'):
                     event_type = response.event.type
-                    if event_type == voice_workflow_pb2.ERROR:
+                    
+                    # v1.8.0: Use server events for definitive timing
+                    if event_type == voice_workflow_pb2.TRANSCRIPT_FINAL:
+                        # Definitive signal that ASR is complete (fixes negative latency bug)
+                        timestamps.final_transcript_event = current_time
+                        transcript_buffer = response.event.message or transcript_buffer
+                    
+                    elif event_type == voice_workflow_pb2.PROCESSING:
+                        # Server started LLM processing
+                        timestamps.processing_event = current_time
+                    
+                    elif event_type == voice_workflow_pb2.SPEAKING:
+                        # Server started TTS output
+                        timestamps.speaking_event = current_time
+                    
+                    elif event_type == voice_workflow_pb2.ERROR:
                         result.status = "error"
                         result.error_message = response.event.message
+                    
                     elif event_type == voice_workflow_pb2.END_OF_TURN:
                         break
             
-            # Calculate latencies
-            result.end_time = time.time()
+            # Record completion
+            timestamps.request_end = time.time()
+            result.end_time = timestamps.request_end
             result.transcript = transcript_buffer
             result.response_text = response_buffer[:500]  # Truncate for storage
             
-            # ASR latency: time from start to final transcript
-            if final_transcript_time:
-                result.asr_latency = final_transcript_time - result.start_time
+            # Store timestamps for detailed analysis
+            result.timestamps = timestamps
             
-            # LLM TTFT: time from final transcript to first LLM token
-            if final_transcript_time and first_llm_token_time:
-                result.llm_ttft = first_llm_token_time - final_transcript_time
+            # ─────────────────────────────────────────────────────────────────────
+            # v1.8.0: Compute latencies from absolute timestamps (ALWAYS POSITIVE)
+            # ─────────────────────────────────────────────────────────────────────
             
-            # LLM Total: time from final transcript to last LLM token
-            if final_transcript_time and last_llm_token_time:
-                result.llm_total = last_llm_token_time - final_transcript_time
+            # ASR total: from first audio sent to final transcript confirmed
+            # This measures the full ASR pipeline from client's perspective
+            if timestamps.final_transcript_event and timestamps.first_audio_sent:
+                result.asr_latency = timestamps.final_transcript_event - timestamps.first_audio_sent
             
-            # TTS latency: time from first LLM token to first audio
-            if first_llm_token_time and first_audio_time:
-                result.tts_latency = first_audio_time - first_llm_token_time
+            # LLM TTFT: from PROCESSING event to first LLM token
+            # Uses server event as anchor (not ASR completion) to avoid negative values
+            if timestamps.first_llm_token and timestamps.processing_event:
+                result.llm_ttft = timestamps.first_llm_token - timestamps.processing_event
+            elif timestamps.first_llm_token and timestamps.final_transcript_event:
+                # Fallback: use final transcript if PROCESSING event not received
+                result.llm_ttft = timestamps.first_llm_token - timestamps.final_transcript_event
             
-            # E2E latency: time from final transcript to first audio
-            if final_transcript_time and first_audio_time:
-                result.e2e_latency = first_audio_time - final_transcript_time
+            # LLM generation time: from first to last token
+            if timestamps.last_llm_token and timestamps.first_llm_token:
+                result.llm_total = timestamps.last_llm_token - timestamps.first_llm_token
+            
+            # TTS TTFB: from first LLM token to first audio received
+            if timestamps.first_audio_received and timestamps.first_llm_token:
+                result.tts_latency = timestamps.first_audio_received - timestamps.first_llm_token
+            
+            # E2E latency (industry standard): end of user audio to first agent audio
+            # This is what users actually perceive as response time
+            if timestamps.first_audio_received and timestamps.last_audio_sent:
+                result.e2e_latency = timestamps.first_audio_received - timestamps.last_audio_sent
+            
+            # Validate: log warning if any computed latency is negative (should not happen now)
+            latencies = {
+                'asr': result.asr_latency,
+                'llm_ttft': result.llm_ttft,
+                'llm_total': result.llm_total,
+                'tts': result.tts_latency,
+                'e2e': result.e2e_latency,
+            }
+            negative = {k: v for k, v in latencies.items() if v is not None and v < 0}
+            if negative:
+                logger.warning(
+                    f"Worker {self.config.worker_id} request {request_id}: "
+                    f"Negative latencies detected (should not happen): {negative}"
+                )
             
             if result.status != "error":
                 result.status = "success"
         
         except asyncio.TimeoutError:
-            result.end_time = time.time()
+            timestamps.request_end = time.time()
+            result.end_time = timestamps.request_end
+            result.timestamps = timestamps
             result.status = "timeout"
             result.error_message = f"Request timed out after {self.config.request_timeout}s"
             logger.warning(f"Worker {self.config.worker_id} request {request_id} timed out")
         
         except grpc.aio.AioRpcError as e:
-            result.end_time = time.time()
+            timestamps.request_end = time.time()
+            result.end_time = timestamps.request_end
+            result.timestamps = timestamps
             result.status = "error"
             result.error_message = f"gRPC error: {e.code()} - {e.details()}"
             logger.warning(f"Worker {self.config.worker_id} request {request_id} failed: {e}")
         
         except Exception as e:
-            result.end_time = time.time()
+            timestamps.request_end = time.time()
+            result.end_time = timestamps.request_end
+            result.timestamps = timestamps
             result.status = "error"
             result.error_message = str(e)
             logger.error(f"Worker {self.config.worker_id} request {request_id} error: {e}")

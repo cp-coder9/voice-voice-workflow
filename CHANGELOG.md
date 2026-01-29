@@ -23,6 +23,67 @@ When releasing a new version, update **all 4 locations**:
 
 ---
 
+## [1.8.0] - 2026-01-29
+
+**Load Test Metrics v2 (Phase 1)** - Fix broken measurement system with event-based timing model.
+
+### Added
+- **Event-Based Timing Model** ([Feature Doc](docs/guides/features/LOAD_TEST_METRICS_V2.md))
+  - `TRANSCRIPT_FINAL` gRPC event type for accurate ASR timing
+  - Server emits event when final transcript is confirmed
+  - Eliminates client-side timing guesswork
+
+- **Data Quality Validation**
+  - `data_quality` section in JSON output
+  - `negative_latencies_total` - count of invalid measurements
+  - `negative_latencies_by_type` - breakdown by metric (asr, llm_ttft, tts)
+  - `data_valid` - boolean flag for overall data integrity
+
+- **Timing Model Metadata**
+  - `timing_model` section documents metric definitions
+  - `version`, `type`, `description` fields
+  - `anchor_points` - explains what each latency measures
+
+- **Component Latency Breakdown**
+  - `e2e` - End-to-end: last_audio_sent → first_audio_received
+  - `asr` - ASR latency: first_audio_sent → final_transcript_event
+  - `llm_ttft` - LLM time-to-first-token: processing_event → first_llm_token
+  - `llm_total` - Full LLM generation time
+  - `tts` - TTS latency: first_llm_token → first_audio_received
+
+### Changed
+- **Proto Definition**: Added `TRANSCRIPT_FINAL = 7` to `EventType` enum
+- **Gateway Pipeline**: Emit `TRANSCRIPT_FINAL` event after confirmed ASR transcript
+- **Load Test Worker**: Capture absolute timestamps for all pipeline events
+- **Load Test Collector**: Generate `timing_model` and `data_quality` sections
+
+### Why This Matters
+
+Previous load tests produced **invalid data**:
+```json
+// BEFORE (v1.7.0) - Broken timing
+{"e2e": {"min": -8.41}, "llm_ttft": {"min": -9.74}}  // Negative = impossible!
+```
+
+Now we **detect** these issues:
+```json
+// AFTER (v1.8.0) - Data quality validation
+{
+  "data_quality": {
+    "negative_latencies_total": 3,
+    "negative_latencies_by_type": {"tts": 1, "llm_ttft": 2},
+    "data_valid": false  // Flag warns about issues
+  }
+}
+```
+
+### Phase 2 Preview
+- Server-side timestamps to **fix** negative latencies (not just detect)
+- Queue vs compute separation
+- Pure TTS TTFB metric
+
+---
+
 ## [1.7.0] - 2026-01-11
 
 **Phrase-Level TTS** - Reduce time-to-first-audio by ~200-300ms using Smart Heuristic Buffering.

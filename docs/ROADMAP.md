@@ -1,11 +1,11 @@
 # Project Roadmap
 
 > **Last Updated**: 2026-01-29  
-> **Current Version**: 1.7.0 (Phrase-Level TTS)
+> **Current Version**: 1.8.0 (Load Test Metrics v2 - Phase 1)
 
 ## Overview
 
-Voice-to-Voice is production-ready with full NIM stack (ASR + LLM + TTS), **conversation memory**, **filler audio acknowledgment**, **barge-in support**, and **phrase-level TTS**. Current focus: **natural conversation improvements**.
+Voice-to-Voice is production-ready with full NIM stack (ASR + LLM + TTS), **conversation memory**, **filler audio acknowledgment**, **barge-in support**, **phrase-level TTS**, and **load test metrics v2 (Phase 1)**. Current focus: **accurate latency measurement and natural conversation improvements**.
 
 **Status**: See [STATUS.md](STATUS.md) for what's working today.  
 **History**: See [CHANGELOG.md](../CHANGELOG.md) for version history.
@@ -18,17 +18,21 @@ What we're working on right now.
 
 | Feature | Priority | Effort | Detail |
 |---------|----------|--------|--------|
-| **Load Test Metrics v2** | 🔴 Critical | 3-5 days | [→](guides/features/LOAD_TEST_METRICS_V2.md) |
+| **Load Test Metrics v2 (Phase 2)** | 🔴 Critical | 2-3 days | [→](guides/features/LOAD_TEST_METRICS_V2.md) |
 | Telephony Interface | 🔴 High | 2-3 days | [→](guides/features/TELEPHONY_INTERFACE.md) |
 | Adaptive Response Length | 🟠 High | 0.5 day | [→](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |
 
 ### Why This Next?
 
-**Load Test Metrics v2** 🆕 - Critical fix for broken measurement system. Current load tests produce **invalid data** (negative latencies) and conflate queue time with compute time. Without proper metrics, we can't:
-- Diagnose the "6.2x ASR latency" issue (likely queue wait, not compute)
-- Track industry-standard metrics (TTFT, ITL, RTFX)
-- Compare against NVIDIA benchmarks
-- Set accurate SLAs
+**Load Test Metrics v2 Phase 2** - Continue fixing measurement system. Phase 1 (v1.8.0) added:
+- ✅ Event-based timing model with `TRANSCRIPT_FINAL` server event
+- ✅ Negative latency detection (`data_quality` section)
+- ✅ Component latency breakdown (e2e, asr, llm_ttft, tts)
+
+Phase 2 will fix the **root cause** of negative latencies:
+- Server-side timestamps to eliminate clock skew
+- Queue vs compute separation
+- Pure TTS TTFB metric
 
 📊 **[Full Problem Analysis](guides/MEASUREMENT_PROBLEMS_ANALYSIS.md)** — 15 identified problems with Priority Matrix  
 🔧 **[Implementation Plan](guides/features/LOAD_TEST_METRICS_V2.md)** — Phase-by-phase fix with target JSON schema
@@ -82,7 +86,8 @@ Ideas and direction. Not committed, order may change.
 - [ ] Alerting (PagerDuty/Slack)
 
 ### Testing & Observability
-- [ ] ~~Load Test Metrics v2~~ - 🚧 **In Progress** - State-of-the-art benchmarking ([detail](guides/features/LOAD_TEST_METRICS_V2.md))
+- [x] ~~Load Test Metrics v2 (Phase 1)~~ - ✅ **Done (v1.8.0)** - Event-based timing, negative latency detection ([detail](guides/features/LOAD_TEST_METRICS_V2.md))
+- [ ] Load Test Metrics v2 (Phase 2+) - 🚧 **In Progress** - Server-side timestamps, queue/compute separation
 - [ ] Endurance testing (4-8 hour runs) - Requires Load Test Metrics v2
 - [ ] Component isolation tests - ASR, LLM, TTS benchmarked separately
 - [ ] Failure injection (chaos engineering)
@@ -99,7 +104,8 @@ Completed in last 30 days. Full history in [CHANGELOG.md](../CHANGELOG.md).
 
 | Version | Date | Highlights |
 |---------|------|------------|
-| **1.7.0** | 2026-01-11 | Phrase-level TTS with Smart Heuristic Buffering ([Feature](guides/features/PHRASE_LEVEL_TTS.md)) |
+| **1.8.0** | 2026-01-29 | Load Test Metrics v2 Phase 1: Event-based timing, negative latency detection, `TRANSCRIPT_FINAL` event ([Feature](guides/features/LOAD_TEST_METRICS_V2.md)) |
+| 1.7.0 | 2026-01-11 | Phrase-level TTS with Smart Heuristic Buffering ([Feature](guides/features/PHRASE_LEVEL_TTS.md)) |
 | 1.6.0 | 2026-01-10 | Barge-in support with Hot-Cut pattern ([Feature](guides/features/BARGE_IN_SUPPORT.md)) |
 | 1.5.0 | 2026-01-09 | Filler audio with First-Chunk Timeout pattern ([Feature](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md)) |
 | 1.4.0 | 2026-01-07 | Conversation memory with Redis session store ([ADR-003](decisions/ADR-003-conversation-memory.md)) |
@@ -218,7 +224,8 @@ All features have detailed implementation specs in `docs/guides/features/`:
 | Filler Audio | ✅ Done (v1.5.0) | [FILLER_AUDIO_ACKNOWLEDGMENT.md](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md) |
 | Barge-In | ✅ Done (v1.6.0) | [BARGE_IN_SUPPORT.md](guides/features/BARGE_IN_SUPPORT.md) |
 | Phrase-Level TTS | ✅ Done (v1.7.0) | [PHRASE_LEVEL_TTS.md](guides/features/PHRASE_LEVEL_TTS.md) |
-| **Load Test Metrics v2** | 🚧 In Progress | [LOAD_TEST_METRICS_V2.md](guides/features/LOAD_TEST_METRICS_V2.md) |
+| **Load Test Metrics v2 (Phase 1)** | ✅ Done (v1.8.0) | [LOAD_TEST_METRICS_V2.md](guides/features/LOAD_TEST_METRICS_V2.md) |
+| Load Test Metrics v2 (Phase 2+) | 🚧 In Progress | [LOAD_TEST_METRICS_V2.md](guides/features/LOAD_TEST_METRICS_V2.md) |
 | Telephony Interface | 🚧 In Progress | [TELEPHONY_INTERFACE.md](guides/features/TELEPHONY_INTERFACE.md) |
 | Adaptive Length | 📋 Planned | [ADAPTIVE_RESPONSE_LENGTH.md](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |
 | Voice Prosody | 📋 Planned | [VOICE_PROSODY_WARMTH.md](guides/features/VOICE_PROSODY_WARMTH.md) |

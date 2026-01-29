@@ -24,15 +24,15 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x14voice_workflow.proto\x12\x0evoice_workflow\"\xaa\x01\n\rClientMessage\x12-\n\x06\x63onfig\x18\x01 \x01(\x0b\x32\x1b.voice_workflow.VoiceConfigH\x00\x12\x15\n\x0b\x61udio_chunk\x18\x02 \x01(\x0cH\x00\x12\x14\n\ntext_input\x18\x03 \x01(\tH\x00\x12\x32\n\x08\x62\x61rge_in\x18\x04 \x01(\x0b\x32\x1e.voice_workflow.BargeInMessageH\x00\x42\t\n\x07\x63ontent\"E\n\x0e\x42\x61rgeInMessage\x12\x16\n\x0epre_roll_audio\x18\x01 \x01(\x0c\x12\x1b\n\x13\x63lient_timestamp_ms\x18\x02 \x01(\x03\"M\n\x0bVoiceConfig\x12\x15\n\rlanguage_code\x18\x01 \x01(\t\x12\x12\n\nsession_id\x18\x02 \x01(\t\x12\x13\n\x0bsample_rate\x18\x03 \x01(\x05\"\x99\x01\n\rServerMessage\x12\x1a\n\x10transcript_chunk\x18\x01 \x01(\tH\x00\x12\x1c\n\x12llm_response_chunk\x18\x02 \x01(\tH\x00\x12\x15\n\x0b\x61udio_chunk\x18\x03 \x01(\x0cH\x00\x12,\n\x05\x65vent\x18\x04 \x01(\x0b\x32\x1b.voice_workflow.ServerEventH\x00\x42\t\n\x07\x63ontent\"G\n\x0bServerEvent\x12\'\n\x04type\x18\x01 \x01(\x0e\x32\x19.voice_workflow.EventType\x12\x0f\n\x07message\x18\x02 \x01(\t*|\n\tEventType\x12\x15\n\x11\x45VENT_UNSPECIFIED\x10\x00\x12\r\n\tLISTENING\x10\x01\x12\x0e\n\nPROCESSING\x10\x02\x12\x0c\n\x08SPEAKING\x10\x03\x12\t\n\x05\x45RROR\x10\x04\x12\x0f\n\x0b\x45ND_OF_TURN\x10\x05\x12\x0f\n\x0bINTERRUPTED\x10\x06\x32_\n\x0cVoiceGateway\x12O\n\x0bStreamAudio\x12\x1d.voice_workflow.ClientMessage\x1a\x1d.voice_workflow.ServerMessage(\x01\x30\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x14voice_workflow.proto\x12\x0evoice_workflow\"\xaa\x01\n\rClientMessage\x12-\n\x06\x63onfig\x18\x01 \x01(\x0b\x32\x1b.voice_workflow.VoiceConfigH\x00\x12\x15\n\x0b\x61udio_chunk\x18\x02 \x01(\x0cH\x00\x12\x14\n\ntext_input\x18\x03 \x01(\tH\x00\x12\x32\n\x08\x62\x61rge_in\x18\x04 \x01(\x0b\x32\x1e.voice_workflow.BargeInMessageH\x00\x42\t\n\x07\x63ontent\"E\n\x0e\x42\x61rgeInMessage\x12\x16\n\x0epre_roll_audio\x18\x01 \x01(\x0c\x12\x1b\n\x13\x63lient_timestamp_ms\x18\x02 \x01(\x03\"M\n\x0bVoiceConfig\x12\x15\n\rlanguage_code\x18\x01 \x01(\t\x12\x12\n\nsession_id\x18\x02 \x01(\t\x12\x13\n\x0bsample_rate\x18\x03 \x01(\x05\"\x99\x01\n\rServerMessage\x12\x1a\n\x10transcript_chunk\x18\x01 \x01(\tH\x00\x12\x1c\n\x12llm_response_chunk\x18\x02 \x01(\tH\x00\x12\x15\n\x0b\x61udio_chunk\x18\x03 \x01(\x0cH\x00\x12,\n\x05\x65vent\x18\x04 \x01(\x0b\x32\x1b.voice_workflow.ServerEventH\x00\x42\t\n\x07\x63ontent\"G\n\x0bServerEvent\x12\'\n\x04type\x18\x01 \x01(\x0e\x32\x19.voice_workflow.EventType\x12\x0f\n\x07message\x18\x02 \x01(\t*\x92\x01\n\tEventType\x12\x15\n\x11\x45VENT_UNSPECIFIED\x10\x00\x12\r\n\tLISTENING\x10\x01\x12\x0e\n\nPROCESSING\x10\x02\x12\x0c\n\x08SPEAKING\x10\x03\x12\t\n\x05\x45RROR\x10\x04\x12\x0f\n\x0b\x45ND_OF_TURN\x10\x05\x12\x0f\n\x0bINTERRUPTED\x10\x06\x12\x14\n\x10TRANSCRIPT_FINAL\x10\x07\x32_\n\x0cVoiceGateway\x12O\n\x0bStreamAudio\x12\x1d.voice_workflow.ClientMessage\x1a\x1d.voice_workflow.ServerMessage(\x01\x30\x01\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'voice_workflow_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_EVENTTYPE']._serialized_start=592
-  _globals['_EVENTTYPE']._serialized_end=716
+  _globals['_EVENTTYPE']._serialized_start=593
+  _globals['_EVENTTYPE']._serialized_end=739
   _globals['_CLIENTMESSAGE']._serialized_start=41
   _globals['_CLIENTMESSAGE']._serialized_end=211
   _globals['_BARGEINMESSAGE']._serialized_start=213
@@ -43,6 +43,6 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_SERVERMESSAGE']._serialized_end=517
   _globals['_SERVEREVENT']._serialized_start=519
   _globals['_SERVEREVENT']._serialized_end=590
-  _globals['_VOICEGATEWAY']._serialized_start=718
-  _globals['_VOICEGATEWAY']._serialized_end=813
+  _globals['_VOICEGATEWAY']._serialized_start=741
+  _globals['_VOICEGATEWAY']._serialized_end=836
 # @@protoc_insertion_point(module_scope)

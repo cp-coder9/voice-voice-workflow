@@ -1,10 +1,65 @@
 # Feature: Load Test Metrics v2 (State-of-the-Art Benchmarking)
 
-**Status**: 📋 Planned  
-**Version**: 1.8.0 (target)  
+**Status**: 🟡 In Progress (Phase 1 Complete)  
+**Version**: 1.8.0 (Phase 1 shipped)  
 **Pattern**: Streaming-Aware Instrumentation  
 **Effort**: 5-7 days (expanded with quality/UX metrics)  
 **Priority**: 🔴 High
+
+---
+
+## ✅ Phase 1 Complete (v1.8.0)
+
+Phase 1 shipped in v1.8.0 with the following improvements:
+
+### What's New
+- **Event-based timing model** with absolute timestamps
+- **`TRANSCRIPT_FINAL` gRPC event** from server for accurate ASR timing
+- **`data_quality` validation** - detects and reports negative latencies
+- **`timing_model` metadata** - documents what each metric measures
+- **Component latencies** - e2e, asr, llm_ttft, llm_total, tts breakdown
+
+### Sample Output (v1.8.0)
+```json
+{
+  "timing_model": {
+    "version": "v1.8.0",
+    "type": "event_based",
+    "description": "Uses absolute timestamps with server TRANSCRIPT_FINAL event",
+    "anchor_points": {
+      "e2e": "last_audio_sent → first_audio_received",
+      "asr": "first_audio_sent → final_transcript_event",
+      "llm_ttft": "processing_event → first_llm_token",
+      "tts": "first_llm_token → first_audio_received"
+    }
+  },
+  "data_quality": {
+    "negative_latencies_total": 3,
+    "negative_latencies_by_type": {"tts": 1, "llm_ttft": 2},
+    "data_valid": false
+  },
+  "latency": {
+    "e2e": {"p50": 771, "p95": 3454, ...},
+    "asr": {"p50": 614, "p95": 2940, ...},
+    "llm_ttft": {"p50": 67, "p95": 999, ...},
+    "tts": {"p50": 144, "p95": 254, ...}
+  }
+}
+```
+
+### Files Modified (v1.8.0)
+| File | Changes |
+|------|---------|
+| `proto/voice_workflow.proto` | Added `TRANSCRIPT_FINAL` event type |
+| `services/voice-gateway/src/main.py` | Emit `TRANSCRIPT_FINAL` after final ASR |
+| `tests/load/worker.py` | Event-based timestamps, latency computation |
+| `tests/load/collector.py` | `timing_model`, `data_quality`, descriptions |
+
+### Remaining Work (Phase 2+)
+- Queue vs compute separation (server-side timestamps)
+- Pure TTS TTFB metric (not composite llm_to_audio)
+- Token metrics (ITL, tokens/sec)
+- Fix root cause of negative latencies (clock skew)
 
 > 📊 **Full Analysis**: See [Measurement Problems Analysis](../MEASUREMENT_PROBLEMS_ANALYSIS.md) for the complete 15-problem breakdown with industry references.
 
@@ -1006,11 +1061,13 @@ Complete state-of-the-art output format:
 
 ## Implementation Checklist
 
-### Phase 1: Fix Timing Model (Days 1-2)
-- [ ] Create `RequestTimestamps` dataclass with all event timestamps
-- [ ] Instrument `worker.py` to capture streaming events
-- [ ] Compute latencies from absolute timestamps (never negative)
-- [ ] Track ASR `is_final` flag transitions
+### Phase 1: Fix Timing Model (Days 1-2) ✅ COMPLETE (v1.8.0)
+- [x] Create `RequestTimestamps` dataclass with all event timestamps
+- [x] Instrument `worker.py` to capture streaming events
+- [x] Compute latencies from absolute timestamps (detects negatives)
+- [x] Track ASR via server `TRANSCRIPT_FINAL` event
+- [x] Add `timing_model` metadata to JSON output
+- [x] Add `data_quality` validation section
 
 ### Phase 2: Queue vs Compute (Days 2-3)
 - [ ] Add semaphore tracking in gateway for queue time

@@ -56,5 +56,6 @@ enum EventType {
   ERROR = 4;
   END_OF_TURN = 5;
   INTERRUPTED = 6; // Response interrupted by user barge-in (v1.6.0)
+  TRANSCRIPT_FINAL = 7; // Final ASR transcript confirmed (v1.8.0) - enables accurate latency measurement
 }
 

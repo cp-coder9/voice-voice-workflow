@@ -240,11 +240,11 @@ gateway:
   # ---------------------------------------------------------------------------
   # Container Image
   # ---------------------------------------------------------------------------
-  # All versions are UNIFIED - one version for entire repo (v1.7.0)
+  # All versions are UNIFIED - one version for entire repo (v1.8.0)
   # When releasing: bump this tag + Chart.yaml + pyproject.toml together
-  # Override at deploy: helm upgrade ... --set gateway.image=...:v1.7.0
+  # Override at deploy: helm upgrade ... --set gateway.image=...:v1.8.0
   # ---------------------------------------------------------------------------
-  image: docker.io/sagdesai/voice-gateway:v1.7.0
+  image: docker.io/sagdesai/voice-gateway:v1.8.0
   imagePullPolicy: Always     # Always = pull latest (dev), IfNotPresent (prod)
   
   # ---------------------------------------------------------------------------

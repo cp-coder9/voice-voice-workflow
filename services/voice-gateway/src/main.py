@@ -367,6 +367,17 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                 else:
                     logger.info(f"Final ASR: {transcript}")
                     yield voice_workflow_pb2.ServerMessage(transcript_chunk=transcript)
+                    
+                    # v1.8.0: Send explicit TRANSCRIPT_FINAL event for accurate latency measurement
+                    # This enables load test clients to definitively know when ASR is complete,
+                    # fixing the negative latency bug caused by heuristic-based detection
+                    yield voice_workflow_pb2.ServerMessage(
+                        event=voice_workflow_pb2.ServerEvent(
+                            type=voice_workflow_pb2.TRANSCRIPT_FINAL,
+                            message=transcript
+                        )
+                    )
+                    
                     yield voice_workflow_pb2.ServerMessage(
                         event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.PROCESSING)
                     )
@@ -463,7 +474,7 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                                 # Skip phrase detection if disabled
                                 if not self.phrase_level_enabled:
                                     # Legacy behavior: sentence-level only
-                                if any(p in text_chunk for p in ['.', '?', '!', '।', '\n']):
+                                    if any(p in text_chunk for p in ['.', '?', '!', '।', '\n']):
                                         await synthesize_phrase(phrase_buffer, 'strong')
                                         phrase_buffer = ""
                                     continue

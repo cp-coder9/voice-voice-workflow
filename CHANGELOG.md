@@ -23,6 +23,157 @@ When releasing a new version, update **all 4 locations**:
 
 ---
 
+## [1.9.2] - 2026-01-30
+
+**ASR Compute Latency from Riva** - Add true ASR compute time metric using NVIDIA's `audio_processed` field.
+
+### Added
+- **ASR Compute Latency Metric** ([Feature Doc](docs/guides/features/PHASE2_QUEUE_COMPUTE_SEPARATION.md#v192-update-asr-compute-latency-from-riva))
+  - New histogram: `voice_gateway_asr_compute_latency_seconds`
+  - Source: Riva NIM's `audio_processed` response field
+  - Measures **true NIM compute time**, excluding queue wait
+  - Based on [NVIDIA voice-agent-examples](https://github.com/NVIDIA/voice-agent-examples) pattern
+
+### How It Works
+```python
+# Track cumulative audio sent to Riva
+audio_duration_counter += len(chunk) / (2 * 1) / sample_rate
+
+# Riva response includes audio_processed (seconds of audio NIM has processed)
+compute_latency = audio_duration_counter - result.audio_processed
+```
+
+### Why This Matters
+
+| Load | ASR Total (queue+compute) | ASR Compute (NIM only) |
+|------|--------------------------|------------------------|
+| Baseline | ~0.5-1s | **~50-100ms** |
+| Heavy (50 users) | ~4-8s | **~50-150ms** (stable!) |
+
+Now we can **diagnose bottlenecks**:
+- If ASR total increases but compute stays flat → Queue-bound (need more replicas)
+- If ASR compute increases → Model-bound (need faster GPU or optimization)
+
+### Changed
+- **ASR Client** (`clients/asr.py`): Track `audio_duration_counter` and extract `audio_processed` from Riva response
+- **Metrics** (`metrics.py`): Added `asr_compute_latency` histogram with NIM-appropriate buckets (25ms-2s)
+
+---
+
+## [1.9.1] - 2026-01-30
+
+**Load Test Metrics v2 (Phase 2 - Load Test)** - Query Prometheus for server-side metrics instead of client timestamps.
+
+### Added
+- **Prometheus Metrics Client** (`tests/load/prometheus_metrics.py`)
+  - Query Prometheus API for histogram percentiles
+  - Get latency metrics: e2e, asr, llm_ttft, llm_total, tts
+  - Get queue wait metrics: asr_queue, llm_queue, tts_queue
+  - Get GPU metrics from DCGM exporter
+  - Automatic time range calculation based on test duration
+
+- **CLI Flags**
+  - `--prometheus-url` - Prometheus server URL (default: `http://localhost:9090`)
+  - `--no-prometheus` - Disable Prometheus queries (use client-side only)
+  - `--save-raw` - Save raw client-side data for debugging
+
+### Changed
+- **Runner** (`tests/load/runner.py`): Query Prometheus at test end, pass metrics to collector
+- **Collector** (`tests/load/collector.py`): Use Prometheus data for main report, client data in `client_observed` section
+- **Report Structure**: New `timing_model.type: "prometheus_server_side"` indicates server-sourced metrics
+
+### Why This Matters
+
+```
+PROBLEM: Client-side timing produced negative latencies (impossible!)
+
+  llm_ttft = first_token_time - processing_event_time
+           = network_delayed_token - network_delayed_event
+           = NEGATIVE (if event arrived late)
+
+SOLUTION: Query server-side histograms from Prometheus
+
+  Server records: METRICS.llm_ttft.observe(0.045)  ← actual timing
+  Load test queries: histogram_quantile(0.95, voice_gateway_llm_ttft_seconds_bucket)
+  Result: 89ms P95 ← ALWAYS POSITIVE, ACCURATE
+```
+
+### Report Structure (v2)
+```json
+{
+  "timing_model": {
+    "version": "v1.9.2",
+    "type": "prometheus_server_side",
+    "data_quality": "guaranteed_positive"
+  },
+  "latency": {
+    "e2e": {"p50_ms": 1180, "p95_ms": 2140},
+    "llm_ttft": {"p50_ms": 44, "p95_ms": 89}
+  },
+  "queue_wait": {
+    "llm": {"p50_ms": 20, "p95_ms": 150}
+  },
+  "gpu": {
+    "utilization_mean": 72,
+    "utilization_max": 95
+  }
+}
+```
+
+---
+
+## [1.9.0] - 2026-01-30
+
+**Load Test Metrics v2 (Phase 2 - Gateway)** - Add queue/compute separation with semaphores and Prometheus histograms.
+
+### Added
+- **Concurrency Semaphores** (`main.py`)
+  - `ASR_MAX_CONCURRENT` (default: 8) - Limit concurrent ASR requests
+  - `LLM_MAX_CONCURRENT` (default: 16) - Limit concurrent LLM requests  
+  - `TTS_MAX_CONCURRENT` (default: 8) - Limit concurrent TTS requests
+  - Provides backpressure and enables queue time measurement
+
+- **Queue Wait Histograms** (`metrics.py`)
+  - `voice_gateway_asr_queue_wait_seconds` - Time waiting for ASR semaphore
+  - `voice_gateway_llm_queue_wait_seconds` - Time waiting for LLM semaphore
+  - `voice_gateway_tts_queue_wait_seconds` - Time waiting for TTS semaphore
+  - Buckets optimized for queue times: 1ms to 30s
+
+- **Per-Request Queue Timing**
+  - Queue timing included in `END_OF_TURN` event message
+  - Format: `llm_queue_ms=50.1,tts_queue_ms=10.2,asr_queue_ms=5.0`
+  - Enables per-request debugging
+
+- **ServiceMonitors for Prometheus**
+  - `k8s/observability/voice-gateway-servicemonitor.yaml` - Gateway metrics
+  - `k8s/observability/asr-tts-servicemonitor.yaml` - ASR/TTS NIM metrics
+  - All components now scraped by Prometheus
+
+### Configuration
+```yaml
+config:
+  queueTiming:
+    enabled: true           # Master switch
+    asrMaxConcurrent: "8"   # ASR semaphore limit
+    llmMaxConcurrent: "16"  # LLM semaphore limit
+    ttsMaxConcurrent: "8"   # TTS semaphore limit
+```
+
+### Why Queue/Compute Separation?
+
+Without separation, a "6.2x ASR latency increase" under load could mean:
+- ❓ ASR NIM is overloaded (queue growing)
+- ❓ ASR model is slower (compute increasing)
+- ❓ Need more replicas (queue-bound)
+- ❓ Need faster GPU (compute-bound)
+
+With separation:
+- ✅ Queue wait: 4-8s (semaphore contention)
+- ✅ Compute: 50-150ms (stable - NIM is fine!)
+- ✅ Diagnosis: Queue-bound → scale horizontally
+
+---
+
 ## [1.8.0] - 2026-01-29
 
 **Load Test Metrics v2 (Phase 1)** - Fix broken measurement system with event-based timing model.
@@ -512,7 +663,11 @@ Initial tagged release. Production baseline with full E2E voice-to-voice pipelin
 
 ---
 
-[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.9.2...HEAD
+[1.9.2]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.9.1...v1.9.2
+[1.9.1]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.9.0...v1.9.1
+[1.9.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.8.0...v1.9.0
+[1.8.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/SDcodehub/voice-voice-workflow/compare/v1.4.0...v1.5.0

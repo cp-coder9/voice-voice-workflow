@@ -1,8 +1,8 @@
 # Feature: Load Test Metrics v2 (State-of-the-Art Benchmarking)
 
-**Status**: 🟡 In Progress (Phase 1 Complete)  
-**Version**: 1.8.0 (Phase 1 shipped)  
-**Pattern**: Streaming-Aware Instrumentation  
+**Status**: ✅ Phase 2 Complete  
+**Version**: 1.9.2  
+**Pattern**: Server-Side Prometheus Metrics (Source of Truth)  
 **Effort**: 5-7 days (expanded with quality/UX metrics)  
 **Priority**: 🔴 High
 
@@ -10,56 +10,84 @@
 
 ## ✅ Phase 1 Complete (v1.8.0)
 
-Phase 1 shipped in v1.8.0 with the following improvements:
+Phase 1 shipped in v1.8.0 with event-based timing model:
 
-### What's New
 - **Event-based timing model** with absolute timestamps
 - **`TRANSCRIPT_FINAL` gRPC event** from server for accurate ASR timing
 - **`data_quality` validation** - detects and reports negative latencies
-- **`timing_model` metadata** - documents what each metric measures
 - **Component latencies** - e2e, asr, llm_ttft, llm_total, tts breakdown
 
-### Sample Output (v1.8.0)
+## ✅ Phase 2 Complete (v1.9.2)
+
+### Gateway Changes ✅ COMPLETE
+
+The Gateway has complete queue/compute instrumentation:
+
+| Component | Status | Description |
+|-----------|--------|-------------|
+| Semaphores | ✅ Done | `ASR_MAX_CONCURRENT`, `LLM_MAX_CONCURRENT`, `TTS_MAX_CONCURRENT` |
+| Queue Histograms | ✅ Done | `voice_gateway_*_queue_wait_seconds` in Prometheus |
+| Per-Request Timing | ✅ Done | Queue timing in `END_OF_TURN` event message |
+| ServiceMonitors | ✅ Done | Gateway, LLM NIM, ASR/TTS NIMs all scraped |
+
+### Load Test Changes ✅ COMPLETE
+
+The load test now **queries Prometheus** for server-side metrics (source of truth):
+
+| Task | Status | Description |
+|------|--------|-------------|
+| `prometheus_metrics.py` | ✅ Done | Query Prometheus API for histograms |
+| Update `runner.py` | ✅ Done | Query at test end, pass to collector |
+| Update `collector.py` | ✅ Done | Use Prometheus data for main report |
+| Raw data file | ✅ Done | `--save-raw` flag saves client timestamps for debugging |
+| CLI integration | ✅ Done | `--prometheus-url` and `--no-prometheus` flags |
+
+### Why Prometheus-Based?
+
+```
+PROBLEM: Client-side timing can produce negative latencies
+
+  Client timestamps:
+    processing_event = time.time()   ← when CLIENT receives event
+    first_llm_token = time.time()    ← when CLIENT receives token
+    llm_ttft = first_llm_token - processing_event  ← CAN BE NEGATIVE!
+
+SOLUTION: Query server-side histograms from Prometheus
+
+  Server records:
+    METRICS.llm_ttft.observe(0.045)  ← actual server timing
+    → Scraped by Prometheus every 30s
+    → Query: histogram_quantile(0.95, voice_gateway_llm_ttft_seconds_bucket)
+    → Result: 89ms P95 ← ALWAYS POSITIVE, ACCURATE
+```
+
+### Target Report Structure (v2.0)
+
 ```json
 {
   "timing_model": {
-    "version": "v1.8.0",
-    "type": "event_based",
-    "description": "Uses absolute timestamps with server TRANSCRIPT_FINAL event",
-    "anchor_points": {
-      "e2e": "last_audio_sent → first_audio_received",
-      "asr": "first_audio_sent → final_transcript_event",
-      "llm_ttft": "processing_event → first_llm_token",
-      "tts": "first_llm_token → first_audio_received"
-    }
-  },
-  "data_quality": {
-    "negative_latencies_total": 3,
-    "negative_latencies_by_type": {"tts": 1, "llm_ttft": 2},
-    "data_valid": false
+    "version": "v1.9.2",
+    "type": "prometheus_server_side",
+    "description": "All latencies from Gateway Prometheus histograms",
+    "data_quality": "guaranteed_positive"
   },
   "latency": {
-    "e2e": {"p50": 771, "p95": 3454, ...},
-    "asr": {"p50": 614, "p95": 2940, ...},
-    "llm_ttft": {"p50": 67, "p95": 999, ...},
-    "tts": {"p50": 144, "p95": 254, ...}
+    "e2e": {"p50_ms": 1180, "p95_ms": 2140, "p99_ms": 2870},
+    "llm_ttft": {"p50_ms": 44, "p95_ms": 89, "p99_ms": 142},
+    "tts": {"p50_ms": 120, "p95_ms": 180, "p99_ms": 224}
+  },
+  "queue_wait": {
+    "llm": {"p50_ms": 20, "p95_ms": 150},
+    "tts": {"p50_ms": 10, "p95_ms": 50}
+  },
+  "gpu": {
+    "utilization_mean": 72,
+    "utilization_max": 95
   }
 }
 ```
 
-### Files Modified (v1.8.0)
-| File | Changes |
-|------|---------|
-| `proto/voice_workflow.proto` | Added `TRANSCRIPT_FINAL` event type |
-| `services/voice-gateway/src/main.py` | Emit `TRANSCRIPT_FINAL` after final ASR |
-| `tests/load/worker.py` | Event-based timestamps, latency computation |
-| `tests/load/collector.py` | `timing_model`, `data_quality`, descriptions |
-
-### Remaining Work (Phase 2+)
-- Queue vs compute separation (server-side timestamps)
-- Pure TTS TTFB metric (not composite llm_to_audio)
-- Token metrics (ITL, tokens/sec)
-- Fix root cause of negative latencies (clock skew)
+> 📋 **Implementation Details**: See [Phase 2 Queue/Compute Separation](./PHASE2_QUEUE_COMPUTE_SEPARATION.md)
 
 > 📊 **Full Analysis**: See [Measurement Problems Analysis](../MEASUREMENT_PROBLEMS_ANALYSIS.md) for the complete 15-problem breakdown with industry references.
 
@@ -232,7 +260,7 @@ def compute_latencies(ts: RequestTimestamps) -> dict:
 
 ---
 
-## Phase 2: Queue vs Compute Separation (P0)
+## Phase 2: Queue vs Compute Separation (P0) — Prometheus-Based
 
 ### Problem: Can't Diagnose "6.2x ASR Latency Increase"
 
@@ -242,54 +270,69 @@ asr_latency = final_transcript_time - start_time
             = queue_wait + compute + endpointing (all mixed!)
 ```
 
-Under 50 concurrent users:
-- If ASR NIM can process ~2.5 requests/second
-- And 50 users submit requests
-- Each waits ~4 seconds in queue before compute starts
+### Solution: Query Prometheus Server-Side Metrics ⭐ RECOMMENDED
 
-### Solution: Server-Side Queue Timestamps
+The Gateway already records all necessary metrics to Prometheus. The load test should **query Prometheus** instead of calculating from client timestamps.
 
-Option A: **Instrument the Gateway** (preferred)
-```python
-# In voice_gateway/main.py
-async def process_asr(audio_stream):
-    queue_enter_time = time.time()
-    
-    # Wait for ASR NIM slot
-    async with asr_semaphore:
-        queue_exit_time = time.time()
-        
-        # Actual ASR processing
-        compute_start = time.time()
-        result = await asr_client.transcribe(audio_stream)
-        compute_end = time.time()
-    
-    return {
-        "queue_wait_ms": (queue_exit_time - queue_enter_time) * 1000,
-        "compute_ms": (compute_end - compute_start) * 1000,
-        "transcript": result
-    }
+**Available Prometheus Metrics:**
+```promql
+# Latency histograms (server-side, accurate)
+voice_gateway_e2e_latency_seconds_bucket
+voice_gateway_asr_latency_seconds_bucket
+voice_gateway_llm_ttft_seconds_bucket
+voice_gateway_tts_latency_seconds_bucket
+
+# Queue wait histograms (from Gateway semaphores)
+voice_gateway_asr_queue_wait_seconds_bucket
+voice_gateway_llm_queue_wait_seconds_bucket
+voice_gateway_tts_queue_wait_seconds_bucket
+
+# GPU metrics (from DCGM exporter)
+DCGM_FI_DEV_GPU_UTIL
 ```
 
-Option B: **Use NIM Metrics** (if available)
+**Query Example:**
 ```promql
-# NIM exposes queue depth
-nim_request_queue_depth{service="asr"}
-nim_request_processing_time_seconds{service="asr"}
+# Get P95 LLM TTFT during test
+histogram_quantile(0.95, rate(voice_gateway_llm_ttft_seconds_bucket[5m]))
+```
+
+### Implementation
+
+```python
+# tests/load/prometheus_metrics.py (NEW)
+class PrometheusMetrics:
+    async def get_latency_report(self) -> dict:
+        return {
+            "e2e": {
+                "p50": await self._query_percentile("voice_gateway_e2e_latency_seconds", 0.50),
+                "p95": await self._query_percentile("voice_gateway_e2e_latency_seconds", 0.95),
+            },
+            "llm_ttft": {
+                "p50": await self._query_percentile("voice_gateway_llm_ttft_seconds", 0.50),
+                "p95": await self._query_percentile("voice_gateway_llm_ttft_seconds", 0.95),
+            },
+            # ... etc
+        }
 ```
 
 ### Report Structure
 
 ```json
 {
-  "asr": {
-    "queue_wait_ms": {"p50": 120, "p95": 890, "p99": 1420},
-    "compute_ms": {"p50": 53, "p95": 85, "p99": 155},
-    "endpointing_ms": {"p50": 240, "p95": 320, "p99": 410},
-    "total_ms": {"p50": 413, "p95": 1295, "p99": 1985}
+  "latency": {
+    "e2e": {"p50_ms": 1180, "p95_ms": 2140, "source": "prometheus"},
+    "llm_ttft": {"p50_ms": 44, "p95_ms": 89, "source": "prometheus"},
+    "tts": {"p50_ms": 120, "p95_ms": 180, "source": "prometheus"}
+  },
+  "queue_wait": {
+    "llm": {"p50_ms": 20, "p95_ms": 150, "source": "prometheus"},
+    "tts": {"p50_ms": 10, "p95_ms": 50, "source": "prometheus"}
   }
 }
 ```
+
+> 📋 **Full Details**: See [Phase 2 Implementation](./PHASE2_QUEUE_COMPUTE_SEPARATION.md)
 
 ---
 
@@ -1069,10 +1112,19 @@ Complete state-of-the-art output format:
 - [x] Add `timing_model` metadata to JSON output
 - [x] Add `data_quality` validation section
 
-### Phase 2: Queue vs Compute (Days 2-3)
-- [ ] Add semaphore tracking in gateway for queue time
-- [ ] Optionally scrape NIM queue metrics
-- [ ] Report queue_wait_ms separately from compute_ms
+### Phase 2: Queue vs Compute — Gateway ✅ COMPLETE (v1.9.0)
+- [x] Add semaphores for ASR/LLM/TTS concurrency control
+- [x] Add queue wait histograms to Prometheus (`voice_gateway_*_queue_wait_seconds`)
+- [x] Add queue timing to END_OF_TURN event (per-request debugging)
+- [x] ServiceMonitor for Gateway metrics
+- [x] ServiceMonitor for ASR/TTS NIMs
+
+### Phase 2: Queue vs Compute — Load Test ✅ COMPLETE (v1.9.1)
+- [x] Create `prometheus_metrics.py` - Query Prometheus API
+- [x] Update `runner.py` - Query Prometheus at test end
+- [x] Update `collector.py` - Use Prometheus data for main report latencies
+- [x] Save raw client data to separate file (`--save-raw` flag)
+- [x] Add GPU metrics from DCGM exporter
 
 ### Phase 3: Token Metrics (Day 3)
 - [ ] Capture token timestamps during LLM streaming
@@ -1122,18 +1174,27 @@ Complete state-of-the-art output format:
 
 ## Files to Modify
 
-| File | Changes |
-|------|---------|
-| `tests/load/worker.py` | Add `RequestTimestamps`, streaming event capture, barge-in support |
-| `tests/load/collector.py` | Add percentiles, new aggregate structure, quality/UX metrics |
-| `tests/load/config.py` | Add metric configuration options, UX targets, barge-in scenario |
-| `tests/load/quality.py` | **NEW**: ASR quality (WER) and TTS quality (MOS) metrics |
-| `tests/load/ux_metrics.py` | **NEW**: UX latency targets and scoring |
-| `tests/load/conversation.py` | **NEW**: Conversation-level metrics tracking |
-| `tests/load/test_audio/references/` | **NEW**: Reference transcripts for WER calculation |
-| `services/voice-gateway/src/main.py` | Add queue time instrumentation |
-| `services/voice-gateway/src/metrics.py` | Add queue/compute histograms |
-| `docs/guides/LOAD_TESTING.md` | Update with new metrics documentation |
+### Phase 2 (Queue/Compute) — ✅ Complete
+
+| File | Status | Changes |
+|------|--------|---------|
+| `services/voice-gateway/src/main.py` | ✅ Done | Semaphores + queue timing |
+| `services/voice-gateway/src/metrics.py` | ✅ Done | Queue wait histograms |
+| `k8s/observability/asr-tts-servicemonitor.yaml` | ✅ Done | ASR/TTS NIM scraping |
+| `tests/load/prometheus_metrics.py` | ✅ Done | Query Prometheus API |
+| `tests/load/runner.py` | ✅ Done | Integrate Prometheus queries |
+| `tests/load/collector.py` | ✅ Done | Use Prometheus for main report |
+| `tests/load/load_test.py` | ✅ Done | CLI with `--prometheus-url` |
+
+### Future Phases
+
+| File | Phase | Changes |
+|------|-------|---------|
+| `tests/load/worker.py` | Phase 1 ✅ | Event-based timestamps |
+| `tests/load/quality.py` | Phase 7 | ASR quality (WER) metrics |
+| `tests/load/ux_metrics.py` | Phase 8 | UX latency targets |
+| `tests/load/conversation.py` | Phase 9 | Conversation-level metrics |
+| `docs/guides/LOAD_TESTING.md` | All | Update documentation |
 
 ---
 

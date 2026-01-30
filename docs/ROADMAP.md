@@ -1,11 +1,11 @@
 # Project Roadmap
 
-> **Last Updated**: 2026-01-29  
-> **Current Version**: 1.8.0 (Load Test Metrics v2 - Phase 1)
+> **Last Updated**: 2026-01-30  
+> **Current Version**: 1.9.2 (Load Test Metrics v2 - Phase 2 Complete)
 
 ## Overview
 
-Voice-to-Voice is production-ready with full NIM stack (ASR + LLM + TTS), **conversation memory**, **filler audio acknowledgment**, **barge-in support**, **phrase-level TTS**, and **load test metrics v2 (Phase 1)**. Current focus: **accurate latency measurement and natural conversation improvements**.
+Voice-to-Voice is production-ready with full NIM stack (ASR + LLM + TTS), **conversation memory**, **filler audio acknowledgment**, **barge-in support**, **phrase-level TTS**, and **load test metrics v2 (Prometheus-based)**. Current focus: **telephony interface and production hardening**.
 
 **Status**: See [STATUS.md](STATUS.md) for what's working today.  
 **History**: See [CHANGELOG.md](../CHANGELOG.md) for version history.
@@ -18,26 +18,12 @@ What we're working on right now.
 
 | Feature | Priority | Effort | Detail |
 |---------|----------|--------|--------|
-| **Load Test Metrics v2 (Phase 2)** | 🔴 Critical | 2-3 days | [→](guides/features/LOAD_TEST_METRICS_V2.md) |
 | Telephony Interface | 🔴 High | 2-3 days | [→](guides/features/TELEPHONY_INTERFACE.md) |
 | Adaptive Response Length | 🟠 High | 0.5 day | [→](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |
 
 ### Why This Next?
 
-**Load Test Metrics v2 Phase 2** - Continue fixing measurement system. Phase 1 (v1.8.0) added:
-- ✅ Event-based timing model with `TRANSCRIPT_FINAL` server event
-- ✅ Negative latency detection (`data_quality` section)
-- ✅ Component latency breakdown (e2e, asr, llm_ttft, tts)
-
-Phase 2 will fix the **root cause** of negative latencies:
-- Server-side timestamps to eliminate clock skew
-- Queue vs compute separation
-- Pure TTS TTFB metric
-
-📊 **[Full Problem Analysis](guides/MEASUREMENT_PROBLEMS_ANALYSIS.md)** — 15 identified problems with Priority Matrix  
-🔧 **[Implementation Plan](guides/features/LOAD_TEST_METRICS_V2.md)** — Phase-by-phase fix with target JSON schema
-
-**Telephony Interface** - Add phone-based testing alongside existing mic client. Uses open-source stack (FreeSWITCH + Linphone) for realistic telephony simulation on laptop without cellular network. Both interfaces coexist, connecting to the same Voice Gateway.
+**Telephony Interface** - Add phone-based testing alongside existing mic client. Uses open-source stack (FreeSWITCH + Linphone) for realistic telephony simulation on laptop without cellular network.
 
 **Adaptive Response Length** - Match response verbosity to query complexity. Simple questions get brief answers.
 
@@ -86,14 +72,14 @@ Ideas and direction. Not committed, order may change.
 - [ ] Alerting (PagerDuty/Slack)
 
 ### Testing & Observability
-- [x] ~~Load Test Metrics v2 (Phase 1)~~ - ✅ **Done (v1.8.0)** - Event-based timing, negative latency detection ([detail](guides/features/LOAD_TEST_METRICS_V2.md))
-- [ ] Load Test Metrics v2 (Phase 2+) - 🚧 **In Progress** - Server-side timestamps, queue/compute separation
-- [ ] Endurance testing (4-8 hour runs) - Requires Load Test Metrics v2
+- [x] ~~Load Test Metrics v2 (Phase 1)~~ - ✅ **Done (v1.8.0)** - Event-based timing, negative latency detection
+- [x] ~~Load Test Metrics v2 (Phase 2)~~ - ✅ **Done (v1.9.1)** - Prometheus-based metrics, queue/compute separation ([detail](guides/features/PHASE2_QUEUE_COMPUTE_SEPARATION.md))
+- [ ] Endurance testing (4-8 hour runs) - Ready with Load Test Metrics v2
 - [ ] Component isolation tests - ASR, LLM, TTS benchmarked separately
 - [ ] Failure injection (chaos engineering)
 - [ ] **HPA scaling behavior tests** - Validate error rates during scale-up/down events
 - [ ] **Barge-in "Mute & Collect" tests** - Validate full sentence capture, zombie voice prevention, hand-off gap elimination
-- [ ] GPU metrics correlation - Link latency to GPU utilization/memory
+- [ ] GPU metrics correlation - Link latency to GPU utilization/memory (available via Prometheus DCGM)
 - [ ] Time-series analysis - Latency over ramp-up for HPA tuning
 
 ---
@@ -104,7 +90,9 @@ Completed in last 30 days. Full history in [CHANGELOG.md](../CHANGELOG.md).
 
 | Version | Date | Highlights |
 |---------|------|------------|
-| **1.8.0** | 2026-01-29 | Load Test Metrics v2 Phase 1: Event-based timing, negative latency detection, `TRANSCRIPT_FINAL` event ([Feature](guides/features/LOAD_TEST_METRICS_V2.md)) |
+| **1.9.1** | 2026-01-30 | Load Test Metrics v2 Phase 2 Complete: Prometheus-based metrics, queue/compute separation, GPU metrics ([Feature](guides/features/PHASE2_QUEUE_COMPUTE_SEPARATION.md)) |
+| 1.9.0 | 2026-01-30 | Load Test Metrics v2 Phase 2 Gateway: Semaphores, queue histograms, ServiceMonitors |
+| 1.8.0 | 2026-01-29 | Load Test Metrics v2 Phase 1: Event-based timing, negative latency detection, `TRANSCRIPT_FINAL` event |
 | 1.7.0 | 2026-01-11 | Phrase-level TTS with Smart Heuristic Buffering ([Feature](guides/features/PHRASE_LEVEL_TTS.md)) |
 | 1.6.0 | 2026-01-10 | Barge-in support with Hot-Cut pattern ([Feature](guides/features/BARGE_IN_SUPPORT.md)) |
 | 1.5.0 | 2026-01-09 | Filler audio with First-Chunk Timeout pattern ([Feature](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md)) |
@@ -120,38 +108,31 @@ Completed in last 30 days. Full history in [CHANGELOG.md](../CHANGELOG.md).
 
 Issues discovered during testing that need future attention.
 
-### 🔥 Load Test Measurement System Broken (CRITICAL)
+### ✅ Load Test Measurement System — Fixed (v1.9.1)
 
 **Discovered**: 2026-01-29 during analysis of exp1_baseline_heavy_v2.json  
-**Impact**: All load test metrics are unreliable; can't diagnose performance issues
+**Status**: ✅ Complete
 
-#### Problem
+#### Problem (Fixed)
 
-The current load test measurement system has fundamental flaws:
+The load test measurement system had fundamental flaws that are now resolved:
 
-| Bug | Evidence | Root Cause |
-|-----|----------|------------|
-| **Negative latencies** | `e2e.min: -8.41s`, `llm_ttft.min: -9.74s` | Sequential timing model vs streaming pipeline |
-| **Queue ≠ Compute** | "6.2x ASR latency" is mostly queue wait | All latency lumped together |
-| **Missing metrics** | No TTFT, ITL, RTFX, token counts | Not aligned with industry standards |
-| **No percentiles** | Only min/max/avg | Can't track P95/P99 for SLAs |
+| Bug | Status | Solution |
+|-----|--------|----------|
+| **Negative latencies** | ✅ Fixed | Query Prometheus (server-side) instead of client timestamps |
+| **Queue ≠ Compute** | ✅ Fixed | Queue histograms in Gateway, queried via Prometheus |
+| **Missing metrics** | ✅ Fixed | GPU metrics from DCGM exporter via Prometheus |
+| **No percentiles** | ✅ Fixed | Server-side histograms provide accurate percentiles |
 
-#### Why It Matters
+#### Solution Implemented (v1.9.1)
 
-Without accurate metrics:
-- Can't identify bottlenecks (is it ASR, LLM, or TTS?)
-- Can't compare against NVIDIA benchmarks
-- Can't set or validate SLAs
-- Research experiments are invalid
+- `prometheus_metrics.py` - Query Prometheus API for server-side histograms
+- Server-side metrics are source of truth (never negative)
+- Client-side data saved for debugging (`--save-raw`)
+- GPU metrics from DCGM exporter
+- CLI flags: `--prometheus-url`, `--no-prometheus`
 
-#### Solution
-
-📊 **[Full Problem Analysis](guides/MEASUREMENT_PROBLEMS_ANALYSIS.md)** — Complete 15-problem breakdown with industry references  
-🔧 **[Load Test Metrics v2](guides/features/LOAD_TEST_METRICS_V2.md)** — Implementation plan including:
-- Event-based timestamps (never negative)
-- Queue vs compute separation
-- NVIDIA-standard metrics (TTFT, ITL, RTFX)
-- Full percentile distribution
+📋 **[Implementation Details](guides/features/PHASE2_QUEUE_COMPUTE_SEPARATION.md)**
 
 ---
 
@@ -224,8 +205,8 @@ All features have detailed implementation specs in `docs/guides/features/`:
 | Filler Audio | ✅ Done (v1.5.0) | [FILLER_AUDIO_ACKNOWLEDGMENT.md](guides/features/FILLER_AUDIO_ACKNOWLEDGMENT.md) |
 | Barge-In | ✅ Done (v1.6.0) | [BARGE_IN_SUPPORT.md](guides/features/BARGE_IN_SUPPORT.md) |
 | Phrase-Level TTS | ✅ Done (v1.7.0) | [PHRASE_LEVEL_TTS.md](guides/features/PHRASE_LEVEL_TTS.md) |
-| **Load Test Metrics v2 (Phase 1)** | ✅ Done (v1.8.0) | [LOAD_TEST_METRICS_V2.md](guides/features/LOAD_TEST_METRICS_V2.md) |
-| Load Test Metrics v2 (Phase 2+) | 🚧 In Progress | [LOAD_TEST_METRICS_V2.md](guides/features/LOAD_TEST_METRICS_V2.md) |
+| Load Test Metrics v2 (Phase 1) | ✅ Done (v1.8.0) | [LOAD_TEST_METRICS_V2.md](guides/features/LOAD_TEST_METRICS_V2.md) |
+| **Load Test Metrics v2 (Phase 2)** | ✅ Done (v1.9.1) | [PHASE2_QUEUE_COMPUTE_SEPARATION.md](guides/features/PHASE2_QUEUE_COMPUTE_SEPARATION.md) |
 | Telephony Interface | 🚧 In Progress | [TELEPHONY_INTERFACE.md](guides/features/TELEPHONY_INTERFACE.md) |
 | Adaptive Length | 📋 Planned | [ADAPTIVE_RESPONSE_LENGTH.md](guides/features/ADAPTIVE_RESPONSE_LENGTH.md) |
 | Voice Prosody | 📋 Planned | [VOICE_PROSODY_WARMTH.md](guides/features/VOICE_PROSODY_WARMTH.md) |
@@ -241,6 +222,44 @@ Architecture decisions documented in `docs/decisions/`:
 - [ADR-001: NIM Migration](decisions/ADR-001-nim-migration.md) - Why we moved from Riva SDK to NIMs
 - [ADR-002: GPU Partitioning](decisions/ADR-002-gpu-partitioning.md) - MIG strategy for GPU efficiency
 - [ADR-003: Conversation Memory](decisions/ADR-003-conversation-memory.md) - Redis session store for multi-turn context
+
+---
+
+## Versioning Policy
+
+We follow [Semantic Versioning](https://semver.org/) with a **conservative release cadence**. Don't bump versions unnecessarily.
+
+### Version Rules
+
+| Change Type | Version Bump | Examples |
+|-------------|--------------|----------|
+| **Breaking changes** | MAJOR (X.0.0) | API changes, protocol changes, removed features |
+| **New features** | MINOR (0.X.0) | New endpoints, new metrics, new CLI flags |
+| **Bug fixes, docs, refactors** | PATCH (0.0.X) | Bug fixes, doc updates, internal refactors |
+
+### When to Bump
+
+✅ **DO bump version when:**
+- Shipping a new feature to production
+- Fixing a bug that affects users
+- Making breaking changes (rare, requires MAJOR)
+
+❌ **DON'T bump version for:**
+- Documentation-only changes
+- Internal refactoring (no user-visible changes)
+- Adding tests
+- Code cleanup
+- Multiple related changes in same sprint (batch into one release)
+
+### Release Checklist
+
+1. Batch related changes into single release when possible
+2. Update CHANGELOG.md with all changes
+3. Update version in docs (ROADMAP.md, STATUS.md)
+4. Tag commit: `git tag -a v1.9.2 -m "ASR compute latency from Riva"`
+
+> **Think like a production company**: Users don't care about internal iterations. 
+> Version bumps should represent meaningful, shippable increments.
 
 ---
 

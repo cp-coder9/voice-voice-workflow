@@ -48,6 +48,10 @@ logger = logging.getLogger(__name__)
 # ASR buckets: typically 50ms - 2s for streaming transcription
 ASR_LATENCY_BUCKETS = (0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0)
 
+# ASR compute buckets: NIM-reported compute time, typically 50-500ms (excludes queue)
+# Based on NVIDIA best practices: ASR compute should be 50-100ms
+ASR_COMPUTE_BUCKETS = (0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.5, 0.75, 1.0, 2.0)
+
 # LLM TTFT buckets: time to first token, typically 100ms - 2s
 LLM_TTFT_BUCKETS = (0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0)
 
@@ -59,6 +63,9 @@ TTS_LATENCY_BUCKETS = (0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0)
 
 # E2E buckets: full pipeline, typically 500ms - 10s
 E2E_LATENCY_BUCKETS = (0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 7.5, 10.0, 15.0, 20.0, 30.0)
+
+# Phase 2: Queue wait buckets - can be very long under heavy load (up to 30s+)
+QUEUE_WAIT_BUCKETS = (0.001, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
 
 
 # =============================================================================
@@ -73,12 +80,23 @@ class VoiceGatewayMetrics:
         # Latency Histograms
         # -------------------------------------------------------------------------
         
-        # ASR (Speech-to-Text) latency
+        # ASR (Speech-to-Text) latency - total time including queue
         self.asr_latency = Histogram(
             'voice_gateway_asr_latency_seconds',
-            'ASR transcription latency (time from first audio chunk to final transcript)',
+            'ASR transcription latency (time from first audio chunk to final transcript, includes queue)',
             ['language'],
             buckets=ASR_LATENCY_BUCKETS,
+        )
+        
+        # ASR compute latency - NIM-reported actual processing time (v1.9.2)
+        # Source: Riva ASR response.audio_processed field
+        # This is the TRUE compute time from NIM, excluding queue wait
+        # Formula: audio_sent - audio_processed = how far behind NIM is
+        self.asr_compute_latency = Histogram(
+            'voice_gateway_asr_compute_latency_seconds',
+            'ASR NIM compute latency (from Riva audio_processed field, excludes queue)',
+            ['language'],
+            buckets=ASR_COMPUTE_BUCKETS,
         )
         
         # LLM Time-to-First-Token (critical for perceived responsiveness)
@@ -121,6 +139,31 @@ class VoiceGatewayMetrics:
             'voice_gateway_e2e_latency_seconds',
             'End-to-end latency from final ASR transcript to first TTS audio chunk',
             buckets=E2E_LATENCY_BUCKETS,
+        )
+        
+        # -------------------------------------------------------------------------
+        # Phase 2: Queue Wait Histograms (v1.9.0)
+        # -------------------------------------------------------------------------
+        # These measure time spent waiting for NIM slots (Gateway semaphore).
+        # NIM metrics are the source of truth for compute time.
+        # Queue + NIM compute should approximately equal total latency.
+        
+        self.asr_queue_wait = Histogram(
+            'voice_gateway_asr_queue_wait_seconds',
+            'Time waiting for ASR NIM slot (Gateway semaphore)',
+            buckets=QUEUE_WAIT_BUCKETS,
+        )
+        
+        self.llm_queue_wait = Histogram(
+            'voice_gateway_llm_queue_wait_seconds',
+            'Time waiting for LLM NIM slot (Gateway semaphore)',
+            buckets=QUEUE_WAIT_BUCKETS,
+        )
+        
+        self.tts_queue_wait = Histogram(
+            'voice_gateway_tts_queue_wait_seconds',
+            'Time waiting for TTS NIM slot (Gateway semaphore)',
+            buckets=QUEUE_WAIT_BUCKETS,
         )
         
         # -------------------------------------------------------------------------

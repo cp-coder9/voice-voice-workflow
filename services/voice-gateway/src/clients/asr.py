@@ -1,3 +1,15 @@
+"""
+ASR Client - Riva Speech-to-Text integration.
+
+v1.9.2: Added audio_processed tracking for true NIM compute latency.
+Based on NVIDIA voice-agent-examples pattern:
+- Track cumulative audio duration sent to Riva
+- Extract audio_processed from Riva response (NIM-reported)
+- Compute latency = audio_sent - audio_processed (how far behind NIM is)
+
+This gives us TRUE ASR compute time from NIM, excluding queue wait.
+"""
+
 import logging
 import riva.client
 from typing import AsyncGenerator
@@ -7,6 +19,11 @@ import queue
 from metrics import METRICS, Timer
 
 logger = logging.getLogger(__name__)
+
+# Audio format constants for duration calculation
+BYTES_PER_SAMPLE = 2  # 16-bit PCM
+AUDIO_CHANNELS = 1    # Mono
+
 
 class ASRClient:
     def __init__(self, auth: riva.client.Auth, language_code: str = "en-US", sample_rate: int = 16000):
@@ -36,7 +53,11 @@ class ASRClient:
         Uses a thread-safe queue to bridge asyncio generator and Riva's blocking iterator.
         
         Metrics collected:
-        - asr_latency: Time from first audio chunk to final transcript
+        - asr_latency: Time from first audio chunk to final transcript (includes queue)
+        - asr_compute_latency: NIM-reported compute time (excludes queue) [v1.9.2]
+        
+        v1.9.2: Added audio_processed tracking from Riva response.
+        Based on NVIDIA voice-agent-examples pattern for true NIM compute latency.
         """
         # Create a queue to buffer audio chunks for the Riva client
         audio_queue = queue.Queue()
@@ -47,9 +68,13 @@ class ASRClient:
         # Timer for ASR latency (start on first audio, stop on final transcript)
         asr_timer = Timer()
         first_audio_received = False
+        
+        # v1.9.2: Track cumulative audio duration sent to Riva (in seconds)
+        # Used to calculate NIM compute latency from audio_processed field
+        audio_duration_counter = 0.0
 
         def audio_chunk_iterator():
-            nonlocal first_audio_received
+            nonlocal first_audio_received, audio_duration_counter
             while True:
                 try:
                     chunk = audio_queue.get(timeout=1.0) # Wait for audio
@@ -59,6 +84,13 @@ class ASRClient:
                     if not first_audio_received:
                         asr_timer.start()
                         first_audio_received = True
+                    
+                    # v1.9.2: Track cumulative audio duration sent
+                    # Formula: bytes / (bytes_per_sample * channels) / sample_rate = seconds
+                    total_samples = len(chunk) // (BYTES_PER_SAMPLE * AUDIO_CHANNELS)
+                    duration_seconds = total_samples / self.sample_rate
+                    audio_duration_counter += duration_seconds
+                    
                     yield chunk
                 except queue.Empty:
                     if stream_closed:
@@ -99,6 +131,7 @@ class ASRClient:
             result_queue = asyncio.Queue()
 
             def consume_riva_responses():
+                nonlocal audio_duration_counter
                 try:
                     for response in responses:
                         if not response.results:
@@ -109,10 +142,15 @@ class ASRClient:
                                 continue
                             transcript = result.alternatives[0].transcript
                             is_final = result.is_final
+                            
+                            # v1.9.2: Extract audio_processed for NIM compute latency
+                            # This field tells us how much audio the NIM has processed
+                            audio_processed = getattr(result, 'audio_processed', None)
+                            
                             if transcript:
                                 logger.debug(f"ASR Result: '{transcript}' (final={is_final})")
                                 asyncio.run_coroutine_threadsafe(
-                                    result_queue.put((transcript, is_final)), loop
+                                    result_queue.put((transcript, is_final, audio_processed)), loop
                                 )
                 except Exception as e:
                     logger.error(f"Error in Riva consumption: {e}")
@@ -129,13 +167,34 @@ class ASRClient:
                 item = await result_queue.get()
                 if item is None:
                     break
-                transcript, is_final = item
+                transcript, is_final, audio_processed = item
                 
                 # Record ASR latency on final transcript
                 if is_final and first_audio_received:
                     asr_timer.stop()
+                    
+                    # Record total ASR latency (includes queue time)
                     METRICS.asr_latency.labels(language=self.language_code).observe(asr_timer.duration)
-                    logger.debug(f"ASR latency: {asr_timer.duration:.3f}s")
+                    logger.debug(f"ASR total latency: {asr_timer.duration:.3f}s")
+                    
+                    # v1.9.2: Record NIM compute latency from audio_processed field
+                    # This is the TRUE compute time from NIM, excluding queue wait
+                    # Formula: audio_sent - audio_processed = how far behind NIM is
+                    if audio_processed is not None and audio_processed > 0:
+                        compute_latency = audio_duration_counter - audio_processed
+                        if compute_latency >= 0:
+                            METRICS.asr_compute_latency.labels(language=self.language_code).observe(compute_latency)
+                            logger.debug(
+                                f"ASR compute latency: {compute_latency:.3f}s "
+                                f"(audio_sent={audio_duration_counter:.3f}s, audio_processed={audio_processed:.3f}s)"
+                            )
+                        else:
+                            logger.warning(
+                                f"Negative ASR compute latency: {compute_latency:.3f}s "
+                                f"(audio_sent={audio_duration_counter:.3f}s, audio_processed={audio_processed:.3f}s)"
+                            )
+                    else:
+                        logger.debug("ASR audio_processed not available in response")
                 
                 yield transcript, is_final
             

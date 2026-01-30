@@ -1,7 +1,8 @@
 # Project Status
 
-> **Last Updated**: 2026-01-11  
-> **Current Version**: 1.7.0
+> **Last Updated**: 2026-01-30  
+> **Current Version**: 1.9.2  
+> **Versioning**: [Policy](ROADMAP.md#versioning-policy) — Conservative releases, don't bump unnecessarily
 
 Quick reference for what's deployed, what's working, and known limitations.
 
@@ -85,6 +86,7 @@ GPU 2: TTS NIM (Magpie)         - ~13GB VRAM
 | Filler Audio | ✅ | First-Chunk Timeout pattern, 600ms default (v1.5.0) |
 | Barge-In Support | ✅ | Hot-Cut pattern with adaptive VAD (v1.6.0) |
 | Phrase-Level TTS | ✅ | Smart Heuristic Buffering, ~200ms latency gain (v1.7.0) |
+| Queue Timing | ✅ | Semaphores + Prometheus histograms (v1.9.0) |
 
 ---
 
@@ -167,6 +169,9 @@ Users now hear "Hmm...", "Let me think..." if response takes > 600ms.
 | `voice_gateway_llm_total_seconds` | Histogram | LLM total generation |
 | `voice_gateway_tts_latency_seconds` | Histogram | TTS synthesis time |
 | `voice_gateway_e2e_latency_seconds` | Histogram | End-to-end latency |
+| `voice_gateway_asr_queue_wait_seconds` | Histogram | ASR queue wait time (v1.9.0) |
+| `voice_gateway_llm_queue_wait_seconds` | Histogram | LLM queue wait time (v1.9.0) |
+| `voice_gateway_tts_queue_wait_seconds` | Histogram | TTS queue wait time (v1.9.0) |
 | `voice_gateway_active_streams` | Gauge | Concurrent streams |
 | `voice_gateway_requests_total` | Counter | Request count by status |
 | `voice_gateway_filler_sent_total` | Counter | Filler audio sent (by phrase) |
@@ -231,6 +236,10 @@ Key environment variables (via ConfigMap):
 | `TTS_STRONG_DELIMITERS` | ".?!।\n" | Always trigger TTS |
 | `TTS_WEAK_DELIMITERS` | ",;:" | Conditional TTS triggers |
 | `TTS_MIN_WORDS_FOR_WEAK_SPLIT` | 5 | Min words before weak split |
+| `QUEUE_TIMING_ENABLED` | true | Enable queue timing (v1.9.0) |
+| `ASR_MAX_CONCURRENT` | 8 | ASR semaphore limit |
+| `LLM_MAX_CONCURRENT` | 16 | LLM semaphore limit |
+| `TTS_MAX_CONCURRENT` | 8 | TTS semaphore limit |
 
 ---
 
@@ -243,6 +252,8 @@ Key environment variables (via ConfigMap):
 | [DEPLOYMENT.md](guides/DEPLOYMENT.md) | K8s deployment guide |
 | [CLIENT_SETUP.md](guides/CLIENT_SETUP.md) | Client configuration |
 | [LOAD_TESTING.md](guides/LOAD_TESTING.md) | Load test framework |
+| [LOAD_TEST_METRICS_V2.md](guides/features/LOAD_TEST_METRICS_V2.md) | Metrics improvement plan |
+| [PHASE2_QUEUE_COMPUTE_SEPARATION.md](guides/features/PHASE2_QUEUE_COMPUTE_SEPARATION.md) | Queue/compute timing |
 | [HPA_DESIGN_ANALYSIS.md](guides/HPA_DESIGN_ANALYSIS.md) | Autoscaling design |
 | [VOICE_UX_BEST_PRACTICES.md](guides/VOICE_UX_BEST_PRACTICES.md) | UX guidelines |
 

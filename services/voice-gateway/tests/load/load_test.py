@@ -169,6 +169,13 @@ def parse_args():
         help="Enable debug output",
     )
     
+    # Prometheus configuration (v2.0.0)
+    parser.add_argument(
+        "--prometheus-url",
+        default="http://localhost:9090",
+        help="Prometheus server URL for server-side metrics (default: http://localhost:9090)",
+    )
+    
     # Utilities
     parser.add_argument(
         "--create-test-audio",
@@ -264,12 +271,16 @@ async def main():
     
     # Run the load test
     try:
-        runner = LoadTestRunner(config)
+        runner = LoadTestRunner(config, prometheus_url=args.prometheus_url)
         collector = await runner.run()
         
-        # Save outputs
+        # Save outputs (includes Prometheus dual-perspective metrics)
         if config.output_file:
-            collector.save_report(config.output_file, config.to_dict())
+            collector.save_report(
+                config.output_file,
+                config.to_dict(),
+                prometheus_metrics=runner._prometheus_report,
+            )
             print(f"\nReport saved to: {config.output_file}")
         
         if args.output_raw:

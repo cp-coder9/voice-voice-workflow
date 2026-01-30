@@ -1,0 +1,46 @@
+# =============================================================================
+# ServiceMonitor for ASR and TTS NIMs
+# =============================================================================
+# Phase 2: Queue vs Compute Separation
+# 
+# Enables Prometheus to scrape ASR and TTS NIM metrics (source of truth for compute)
+# 
+# Key metrics scraped:
+#   - num_requests_waiting (NIM internal queue depth)
+#   - num_requests_running (active compute)
+#   - request_duration_seconds (compute time histogram)
+#
+# Deploy: kubectl apply -f k8s/observability/asr-tts-servicemonitor.yaml
+# Verify: kubectl get servicemonitor -n prometheus | grep nim
+# =============================================================================
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: nim-asr-tts-monitor
+  namespace: prometheus
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/component: speech-nims
+spec:
+  selector:
+    matchExpressions:
+      # Match NIM services that are ASR or TTS
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          - nim-service
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - asr-nim
+          - tts-nim
+  namespaceSelector:
+    matchNames:
+      - voice-workflow
+  endpoints:
+    # ASR and TTS NIMs expose metrics on HTTP port 9000
+    - port: http
+      path: /v1/metrics
+      interval: 15s
+      scrapeTimeout: 10s

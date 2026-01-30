@@ -7,6 +7,11 @@ v1.8.0: Event-based timing model
 - Added RequestTimestamps for absolute timestamp tracking
 - Latencies computed from correct anchor points (always positive)
 - Enhanced report structure with timing breakdown
+
+v2.0.0: Dual Perspective Metrics
+- Gateway View: How long calls take from Gateway's perspective
+- NIM View: True compute time inside NIMs (source of truth)
+- Side-by-side comparison to understand overhead
 """
 
 import time
@@ -275,14 +280,20 @@ class ResultsCollector:
                 ),
             }
     
-    def generate_report(self, config: Optional[Dict] = None) -> Dict[str, Any]:
+    def generate_report(
+        self,
+        config: Optional[Dict] = None,
+        prometheus_metrics: Optional[Dict] = None,
+    ) -> Dict[str, Any]:
         """
         Generate comprehensive load test report.
         
         v1.8.0: Enhanced with timing model metadata and data quality validation.
+        v2.0.0: Added dual-perspective Prometheus metrics (Gateway + NIM view).
         
         Args:
             config: Optional test configuration to include in report.
+            prometheus_metrics: Optional dual-perspective metrics from Prometheus.
         
         Returns:
             Complete report as dictionary.
@@ -409,11 +420,20 @@ class ResultsCollector:
         if config:
             report["config"] = config
         
+        # v2.0.0: Add dual-perspective Prometheus metrics
+        if prometheus_metrics:
+            report["server_metrics"] = prometheus_metrics
+        
         return report
     
-    def save_report(self, filepath: str, config: Optional[Dict] = None):
+    def save_report(
+        self,
+        filepath: str,
+        config: Optional[Dict] = None,
+        prometheus_metrics: Optional[Dict] = None,
+    ):
         """Save report to JSON file."""
-        report = self.generate_report(config)
+        report = self.generate_report(config, prometheus_metrics)
         
         with open(filepath, 'w') as f:
             json.dump(report, f, indent=2)
@@ -430,13 +450,17 @@ class ResultsCollector:
         
         logger.info(f"Raw results saved to {filepath}")
     
-    def print_summary(self):
-        """Print a human-readable summary to console."""
-        report = self.generate_report()
+    def print_summary(self, prometheus_metrics: Optional[Dict] = None):
+        """
+        Print a human-readable summary to console.
         
-        print("\n" + "=" * 60)
-        print("LOAD TEST RESULTS (v1.8.0 Timing Model)")
-        print("=" * 60)
+        v2.0.0: Enhanced with dual-perspective metrics (Gateway + NIM view).
+        """
+        report = self.generate_report(prometheus_metrics=prometheus_metrics)
+        
+        print("\n" + "=" * 80)
+        print("LOAD TEST RESULTS (v2.0.0 Dual Perspective)")
+        print("=" * 80)
         
         # Data quality check
         data_quality = report.get("data_quality", {})
@@ -458,7 +482,12 @@ class ResultsCollector:
         print(f"  Success Rate:    {summary.get('success_rate', 0) * 100:.1f}%")
         print(f"  Throughput:      {summary.get('requests_per_second', 0):.2f} req/s")
         
+        # Client-observed latency
         latency = report.get("latency", {})
+        
+        print(f"\n" + "-" * 80)
+        print("CLIENT-OBSERVED METRICS (from load test client)")
+        print("-" * 80)
         
         # E2E Latency (most important)
         if "e2e" in latency:
@@ -488,10 +517,138 @@ class ResultsCollector:
             tts = latency["tts"]
             print(f"  TTS TTFB: {tts.get('median', 0) * 1000:6.0f}ms / {tts.get('p95', 0) * 1000:6.0f}ms / {tts.get('p99', 0) * 1000:6.0f}ms")
         
+        # Server-side metrics (dual perspective)
+        server_metrics = report.get("server_metrics", {})
+        if server_metrics:
+            self._print_server_metrics(server_metrics)
+        
         if report.get("errors"):
             print(f"\n❌ Top Errors:")
             for err in report["errors"][:5]:
                 print(f"  [{err['count']}x] {err['message'][:60]}")
         
-        print("\n" + "=" * 60)
+        print("\n" + "=" * 80)
+    
+    def _print_server_metrics(self, server_metrics: Dict[str, Any]):
+        """Print dual-perspective server metrics."""
+        
+        # Gateway View
+        gateway = server_metrics.get("gateway_view", {})
+        if gateway:
+            print(f"\n" + "-" * 80)
+            print("GATEWAY VIEW (from Prometheus - includes network to NIMs)")
+            print("-" * 80)
+            
+            gw_latency = gateway.get("latency", {})
+            if gw_latency:
+                print(f"\n📊 Gateway Latency (P50 / P95 / Mean):")
+                for key in ["e2e", "asr_total", "asr_compute", "llm_ttft", "llm_total", "tts_latency"]:
+                    if key in gw_latency and isinstance(gw_latency[key], dict):
+                        m = gw_latency[key]
+                        p50 = m.get("p50_ms", 0)
+                        p95 = m.get("p95_ms", 0)
+                        mean = m.get("mean_ms", 0)
+                        print(f"  {key:12s}: {p50:6.0f}ms / {p95:6.0f}ms / {mean:6.0f}ms")
+            
+            gw_queue = gateway.get("queue_wait", {})
+            if gw_queue:
+                print(f"\n⏳ Gateway Queue Wait (P50 / P95 / Mean):")
+                for key in ["asr_queue", "llm_queue", "tts_queue"]:
+                    if key in gw_queue and isinstance(gw_queue[key], dict):
+                        m = gw_queue[key]
+                        p50 = m.get("p50_ms", 0)
+                        p95 = m.get("p95_ms", 0)
+                        mean = m.get("mean_ms", 0)
+                        print(f"  {key:12s}: {p50:6.0f}ms / {p95:6.0f}ms / {mean:6.0f}ms")
+        
+        # NIM View
+        nim = server_metrics.get("nim_view", {})
+        if nim:
+            print(f"\n" + "-" * 80)
+            print("NIM VIEW (from Prometheus - true compute time inside NIMs)")
+            print("-" * 80)
+            
+            llm_nim = nim.get("llm", {})
+            if llm_nim:
+                print(f"\n🚀 LLM NIM Internal Metrics:")
+                
+                # TTFT
+                if "ttft" in llm_nim and isinstance(llm_nim["ttft"], dict):
+                    ttft = llm_nim["ttft"]
+                    print(f"  TTFT (true):    P50={ttft.get('p50_ms', 0):.0f}ms  P95={ttft.get('p95_ms', 0):.0f}ms  Mean={ttft.get('mean_ms', 0):.0f}ms")
+                
+                # Tokens (raw counts, not time)
+                if "completion_tokens" in llm_nim and isinstance(llm_nim["completion_tokens"], dict):
+                    ct = llm_nim["completion_tokens"]
+                    p50 = ct.get('p50', ct.get('p50_ms', 0) / 1000 if ct.get('p50_ms') else 0)
+                    p95 = ct.get('p95', ct.get('p95_ms', 0) / 1000 if ct.get('p95_ms') else 0)
+                    mean = ct.get('mean', ct.get('mean_ms', 0) / 1000 if ct.get('mean_ms') else 0)
+                    print(f"  Completion Tok: P50={p50:.0f}  P95={p95:.0f}  Mean={mean:.0f}")
+                
+                if "prompt_tokens" in llm_nim and isinstance(llm_nim["prompt_tokens"], dict):
+                    pt = llm_nim["prompt_tokens"]
+                    p50 = pt.get('p50', pt.get('p50_ms', 0) / 1000 if pt.get('p50_ms') else 0)
+                    p95 = pt.get('p95', pt.get('p95_ms', 0) / 1000 if pt.get('p95_ms') else 0)
+                    mean = pt.get('mean', pt.get('mean_ms', 0) / 1000 if pt.get('mean_ms') else 0)
+                    print(f"  Prompt Tokens:  P50={p50:.0f}  P95={p95:.0f}  Mean={mean:.0f}")
+                
+                # Queue depth
+                if "queue_depth" in llm_nim and isinstance(llm_nim["queue_depth"], dict):
+                    qd = llm_nim["queue_depth"]
+                    mean_val = qd.get('mean') or 0
+                    max_val = qd.get('max') or 0
+                    print(f"  Queue Depth:    Mean={mean_val:.1f}  Max={max_val:.0f}")
+                
+                # Active requests
+                if "active_requests" in llm_nim and isinstance(llm_nim["active_requests"], dict):
+                    ar = llm_nim["active_requests"]
+                    mean_val = ar.get('mean') or 0
+                    max_val = ar.get('max') or 0
+                    print(f"  Active Reqs:    Mean={mean_val:.1f}  Max={max_val:.0f}")
+                
+                # GPU cache
+                if "gpu_cache_pct" in llm_nim and isinstance(llm_nim["gpu_cache_pct"], dict):
+                    gc = llm_nim["gpu_cache_pct"]
+                    mean_val = gc.get('mean') or 0
+                    max_val = gc.get('max') or 0
+                    print(f"  GPU Cache:      Mean={mean_val:.1f}%  Max={max_val:.0f}%")
+        
+        # Comparison
+        comparison = server_metrics.get("comparison", {})
+        if comparison and comparison.get("metrics"):
+            print(f"\n" + "-" * 80)
+            print("COMPARISON: Gateway vs NIM (understanding overhead)")
+            print("-" * 80)
+            
+            for metric in comparison.get("metrics", []):
+                name = metric.get("name", "Unknown")
+                gw = metric.get("gateway_view", {})
+                nim_v = metric.get("nim_view", {})
+                overhead = metric.get("overhead_ms")
+                
+                print(f"\n  {name}:")
+                if gw:
+                    print(f"    Gateway:  {gw.get('mean_ms', gw.get('mean_depth', 'N/A'))} ({gw.get('source', '')})")
+                if nim_v:
+                    print(f"    NIM:      {nim_v.get('mean_ms', nim_v.get('mean_depth', 'N/A'))} ({nim_v.get('source', '')})")
+                if overhead is not None:
+                    print(f"    Overhead: {overhead}ms (network + Gateway processing)")
+                if metric.get("insight"):
+                    print(f"    Insight:  {metric['insight']}")
+        
+        # GPU metrics
+        gpu = server_metrics.get("gpu", {})
+        if gpu:
+            print(f"\n" + "-" * 80)
+            print("GPU METRICS (from DCGM)")
+            print("-" * 80)
+            
+            print(f"\n🖥️  GPU Utilization:")
+            for key in ["gpu_util", "mem_util", "gpu_temp", "power_usage"]:
+                if key in gpu and isinstance(gpu[key], dict):
+                    m = gpu[key]
+                    mean = m.get("mean") or 0
+                    max_val = m.get("max") or 0
+                    unit = "%" if "util" in key else ("°C" if "temp" in key else "W")
+                    print(f"  {key:12s}: Mean={mean:.1f}{unit}  Max={max_val:.1f}{unit}")
 

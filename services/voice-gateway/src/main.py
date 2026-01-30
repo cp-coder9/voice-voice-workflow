@@ -26,6 +26,7 @@ import uuid
 import riva.client
 from concurrent import futures
 from importlib.metadata import version as get_version, PackageNotFoundError
+from contextlib import asynccontextmanager
 from typing import AsyncGenerator, Dict, Optional
 
 
@@ -137,6 +138,34 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
             logger.info("Barge-in support disabled via config")
         
         # =====================================================================
+        # Phase 2: Queue Timing Semaphores (v1.9.0)
+        # =====================================================================
+        # Semaphores control concurrency to each NIM and enable queue time measurement.
+        # When a request waits for the semaphore, that's "queue time".
+        # When inside the semaphore, that's when NIM is actually processing.
+        # 
+        # Values should match or slightly exceed NIM's actual parallelism.
+        # Set to 0 to disable semaphores entirely (no queue timing, no backpressure).
+        # =====================================================================
+        self.queue_timing_enabled = os.getenv("QUEUE_TIMING_ENABLED", "true").lower() == "true"
+        
+        asr_max = int(os.getenv("ASR_MAX_CONCURRENT", "8"))
+        llm_max = int(os.getenv("LLM_MAX_CONCURRENT", "16"))
+        tts_max = int(os.getenv("TTS_MAX_CONCURRENT", "8"))
+        
+        # Create semaphores (None if disabled or max=0)
+        self.asr_semaphore = asyncio.Semaphore(asr_max) if asr_max > 0 and self.queue_timing_enabled else None
+        self.llm_semaphore = asyncio.Semaphore(llm_max) if llm_max > 0 and self.queue_timing_enabled else None
+        self.tts_semaphore = asyncio.Semaphore(tts_max) if tts_max > 0 and self.queue_timing_enabled else None
+        
+        if self.queue_timing_enabled:
+            logger.info(
+                f"Queue timing enabled: ASR={asr_max}, LLM={llm_max}, TTS={tts_max} max concurrent"
+            )
+        else:
+            logger.info("Queue timing disabled via config")
+        
+        # =====================================================================
         # Phrase-Level TTS Configuration (Smart Heuristic Buffering) - v1.7.0
         # =====================================================================
         self.phrase_level_enabled = os.getenv("TTS_PHRASE_LEVEL_ENABLED", "true").lower() == "true"
@@ -223,6 +252,53 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
         self._last_filler = phrase
         
         return self.filler_audio[phrase], phrase
+    
+    # =========================================================================
+    # Phase 2: Queue Timing Helpers (v1.9.0)
+    # =========================================================================
+    
+    async def _stream_with_queue_timing(
+        self,
+        stream: AsyncGenerator,
+        semaphore: Optional[asyncio.Semaphore],
+        metric: any,
+        timing_storage: dict,
+        timing_key: str,
+    ) -> AsyncGenerator:
+        """
+        Wrap an async generator stream with queue timing using semaphore.
+        
+        Holds the semaphore for the ENTIRE duration of the stream, which is
+        important for accurate queue/compute measurement with streaming APIs.
+        
+        Args:
+            stream: The async generator to wrap (e.g., LLM or TTS stream)
+            semaphore: The semaphore to acquire (None = no queue timing)
+            metric: Prometheus histogram to record queue wait time
+            timing_storage: Dict to store the queue wait time
+            timing_key: Key to use in timing_storage
+        
+        Yields:
+            Items from the wrapped stream
+        """
+        if semaphore is None:
+            # Queue timing disabled - pass through
+            async for item in stream:
+                yield item
+            return
+        
+        queue_enter = time.perf_counter()
+        async with semaphore:
+            queue_exit = time.perf_counter()
+            queue_wait = queue_exit - queue_enter
+            
+            # Record to Prometheus and storage
+            metric.observe(queue_wait)
+            timing_storage[timing_key] = queue_wait * 1000  # Store in ms
+            
+            # Stream while holding semaphore
+            async for item in stream:
+                yield item
 
     async def StreamAudio(self, request_iterator, context):
         """
@@ -243,6 +319,14 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
         
         # ADR-003 Decision 1: Session ID will be set from config or generated
         session_id = None
+        
+        # Phase 2: Queue timing storage for this request (v1.9.0)
+        # Accumulated across all turns in the stream
+        queue_timing = {
+            "asr_queue_ms": 0.0,
+            "llm_queue_ms": 0.0,
+            "tts_queue_ms": 0.0,
+        }
         
         # Queue to decouple input request stream from processing logic
         # We can also just use an async generator adapter.
@@ -440,8 +524,23 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                             
                             logger.debug(f"TTS phrase ({trigger_type}): {word_count} words, {char_count} chars")
                             
-                            async for audio_chunk in tts_client.synthesize_stream(clean_text):
+                            # Phase 2: Wrap TTS stream with queue timing (v1.9.0)
+                            # TTS is called multiple times per turn, so we accumulate timing
+                            tts_timing_temp = {}
+                            raw_tts_stream = tts_client.synthesize_stream(clean_text)
+                            tts_stream = self._stream_with_queue_timing(
+                                raw_tts_stream,
+                                self.tts_semaphore,
+                                METRICS.tts_queue_wait,
+                                tts_timing_temp,
+                                "tts_queue_ms",
+                            )
+                            
+                            async for audio_chunk in tts_stream:
                                 await audio_queue.put(('audio', audio_chunk))
+                            
+                            # Accumulate TTS queue time
+                            queue_timing["tts_queue_ms"] += tts_timing_temp.get("tts_queue_ms", 0)
                         
                         def is_abbreviation(text: str) -> bool:
                             """Check if text ends with a known abbreviation."""
@@ -462,7 +561,15 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
                             return False
                         
                         try:
-                            llm_stream = self.llm_client.generate_response_with_history(messages)
+                            # Phase 2: Wrap LLM stream with queue timing (v1.9.0)
+                            raw_llm_stream = self.llm_client.generate_response_with_history(messages)
+                            llm_stream = self._stream_with_queue_timing(
+                                raw_llm_stream,
+                                self.llm_semaphore,
+                                METRICS.llm_queue_wait,
+                                queue_timing,
+                                "llm_queue_ms",
+                            )
                             
                             async for text_chunk in llm_stream:
                                 # Send LLM chunk to client (for transcript display)
@@ -723,8 +830,20 @@ class VoiceGatewayServicer(voice_workflow_pb2_grpc.VoiceGatewayServicer):
             METRICS.requests_total.labels(status=request_status).inc()
             
             input_task.cancel()
+            
+            # Phase 2: Include queue timing in END_OF_TURN event (v1.9.0)
+            # Format: "llm_queue_ms=X,tts_queue_ms=Y" for easy parsing
+            timing_message = (
+                f"llm_queue_ms={queue_timing['llm_queue_ms']:.1f},"
+                f"tts_queue_ms={queue_timing['tts_queue_ms']:.1f}"
+            )
+            logger.debug(f"Queue timing for session {session_id}: {timing_message}")
+            
             yield voice_workflow_pb2.ServerMessage(
-                event=voice_workflow_pb2.ServerEvent(type=voice_workflow_pb2.END_OF_TURN)
+                event=voice_workflow_pb2.ServerEvent(
+                    type=voice_workflow_pb2.END_OF_TURN,
+                    message=timing_message
+                )
             )
 
 async def serve():

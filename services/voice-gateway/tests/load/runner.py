@@ -6,6 +6,7 @@ Handles:
 - Ramp-up/ramp-down of virtual users
 - Live statistics display
 - Graceful shutdown
+- v2.0.0: Dual-perspective Prometheus metrics collection (Gateway + NIM view)
 """
 
 import asyncio
@@ -20,11 +21,13 @@ try:
     from .audio_pool import AudioPool
     from .collector import ResultsCollector, RequestResult
     from .worker import VoiceWorker, WorkerConfig
+    from .prometheus_metrics import PrometheusMetrics
 except ImportError:
     from config import LoadTestConfig, TestScenario
     from audio_pool import AudioPool
     from collector import ResultsCollector, RequestResult
     from worker import VoiceWorker, WorkerConfig
+    from prometheus_metrics import PrometheusMetrics
 
 logger = logging.getLogger(__name__)
 
@@ -33,40 +36,52 @@ class LoadTestRunner:
     """
     Orchestrates load test execution.
     
+    v2.0.0: Added dual-perspective Prometheus metrics collection.
+    
     Usage:
         config = LoadTestConfig.from_scenario(TestScenario.MEDIUM)
-        runner = LoadTestRunner(config)
+        runner = LoadTestRunner(config, prometheus_url="http://localhost:9090")
         
         # Run the test
         await runner.run()
         
-        # Get results
+        # Get results (includes both Gateway and NIM perspectives)
         report = runner.collector.generate_report()
     """
     
-    def __init__(self, config: LoadTestConfig):
+    def __init__(
+        self,
+        config: LoadTestConfig,
+        prometheus_url: Optional[str] = None,
+    ):
         self.config = config
+        self.prometheus_url = prometheus_url or "http://localhost:9090"
+        
         self.audio_pool = AudioPool(
             audio_dir=config.audio_dir,
             required_sample_rate=config.sample_rate,
         )
         self.collector = ResultsCollector()
+        self.prometheus_metrics: Optional[PrometheusMetrics] = None
         
         self._workers: List[VoiceWorker] = []
         self._worker_tasks: List[asyncio.Task] = []
         self._running = False
         self._shutdown_event = asyncio.Event()
         self._stats_task: Optional[asyncio.Task] = None
+        self._prometheus_report: Optional[dict] = None
     
     async def run(self) -> ResultsCollector:
         """
         Run the complete load test.
         
+        v2.0.0: Collects dual-perspective metrics from Prometheus after test.
+        
         Returns:
             ResultsCollector with all results.
         """
         logger.info("=" * 60)
-        logger.info("STARTING LOAD TEST")
+        logger.info("STARTING LOAD TEST (v2.0.0 Dual Perspective)")
         logger.info("=" * 60)
         logger.info(f"Target:     {self.config.target_url}")
         logger.info(f"Max Users:  {self.config.max_users}")
@@ -74,6 +89,7 @@ class LoadTestRunner:
         logger.info(f"Ramp Up:    {self.config.ramp_up_time:.0f}s")
         logger.info(f"Hold:       {self.config.hold_time:.0f}s")
         logger.info(f"Ramp Down:  {self.config.ramp_down_time:.0f}s")
+        logger.info(f"Prometheus: {self.prometheus_url}")
         logger.info("=" * 60)
         
         # Load audio files
@@ -84,6 +100,19 @@ class LoadTestRunner:
         except Exception as e:
             logger.error(f"Failed to load audio files: {e}")
             raise
+        
+        # Initialize Prometheus client
+        self.prometheus_metrics = PrometheusMetrics(prometheus_url=self.prometheus_url)
+        
+        # Check Prometheus connection
+        try:
+            connected = await self.prometheus_metrics.check_connection()
+            if connected:
+                logger.info("✅ Connected to Prometheus")
+            else:
+                logger.warning("⚠️  Cannot connect to Prometheus - server metrics will be unavailable")
+        except Exception as e:
+            logger.warning(f"⚠️  Prometheus connection check failed: {e}")
         
         # Setup signal handlers for graceful shutdown
         loop = asyncio.get_event_loop()
@@ -118,10 +147,46 @@ class LoadTestRunner:
             # Stop all workers
             await self._stop_all_workers()
             
-            # Print final summary
-            self.collector.print_summary()
+            # Collect Prometheus metrics after test completes
+            await self._collect_prometheus_metrics()
+            
+            # Print final summary (with server metrics)
+            self.collector.print_summary(prometheus_metrics=self._prometheus_report)
+            
+            # Cleanup Prometheus client
+            if self.prometheus_metrics:
+                await self.prometheus_metrics.close()
         
         return self.collector
+    
+    async def _collect_prometheus_metrics(self):
+        """
+        Collect dual-perspective metrics from Prometheus after test.
+        
+        Uses a time range based on test duration to capture relevant metrics.
+        """
+        if not self.prometheus_metrics:
+            return
+        
+        # Calculate time range based on test duration
+        test_duration = self.config.total_duration
+        if test_duration <= 60:
+            time_range = "2m"
+        elif test_duration <= 300:
+            time_range = "5m"
+        else:
+            time_range = f"{int(test_duration / 60) + 2}m"
+        
+        logger.info(f"Collecting Prometheus metrics (time_range={time_range})...")
+        
+        try:
+            self._prometheus_report = await self.prometheus_metrics.get_dual_perspective_report(
+                time_range=time_range
+            )
+            logger.info("✅ Prometheus metrics collected successfully")
+        except Exception as e:
+            logger.warning(f"⚠️  Failed to collect Prometheus metrics: {e}")
+            self._prometheus_report = None
     
     async def _execute_load_profile(self):
         """Execute the ramp-up, hold, ramp-down load profile."""
@@ -301,16 +366,20 @@ async def run_load_test(
     target_url: str = "localhost:50051",
     audio_dir: str = "./test_audio",
     output_file: Optional[str] = None,
+    prometheus_url: str = "http://localhost:9090",
     **kwargs,
 ) -> ResultsCollector:
     """
     Convenience function to run a load test.
+    
+    v2.0.0: Added prometheus_url for dual-perspective metrics.
     
     Args:
         scenario: Predefined test scenario.
         target_url: Voice gateway URL.
         audio_dir: Directory containing test audio files.
         output_file: Optional path to save JSON report.
+        prometheus_url: Prometheus server URL for server-side metrics.
         **kwargs: Additional config overrides.
     
     Returns:
@@ -324,12 +393,16 @@ async def run_load_test(
         **kwargs,
     )
     
-    runner = LoadTestRunner(config)
+    runner = LoadTestRunner(config, prometheus_url=prometheus_url)
     collector = await runner.run()
     
-    # Save report if output file specified
+    # Save report if output file specified (includes Prometheus metrics)
     if output_file:
-        collector.save_report(output_file, config.to_dict())
+        collector.save_report(
+            output_file,
+            config.to_dict(),
+            prometheus_metrics=runner._prometheus_report,
+        )
     
     return collector
 

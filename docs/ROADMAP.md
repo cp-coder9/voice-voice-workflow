@@ -74,6 +74,13 @@ Ideas and direction. Not committed, order may change.
 ### Testing & Observability
 - [x] ~~Load Test Metrics v2 (Phase 1)~~ - ✅ **Done (v1.8.0)** - Event-based timing, negative latency detection
 - [x] ~~Load Test Metrics v2 (Phase 2)~~ - ✅ **Done (v1.9.1)** - Prometheus-based metrics, queue/compute separation ([detail](guides/features/PHASE2_QUEUE_COMPUTE_SEPARATION.md))
+- [ ] **Load Test Metrics v2 (Phase 3)** - Token metrics: TTFT, ITL, tokens/sec ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-3-token-metrics-p1))
+- [ ] **Load Test Metrics v2 (Phase 4)** - Audio normalization: RTFX, latency per second audio ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-4-audio-normalization-p1))
+- [ ] **Load Test Metrics v2 (Phase 5)** - Percentile distribution: P50/P90/P95/P99 ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-5-percentile-distribution-p1))
+- [ ] **Load Test Metrics v2 (Phase 6)** - Advanced metrics: first-sentence latency, time-series ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-6-advanced-metrics-p2))
+- [ ] **Load Test Metrics v2 (Phase 7)** - Quality metrics: WER, MOS estimation ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-7-quality-metrics-p1--new))
+- [ ] **Load Test Metrics v2 (Phase 8)** - UX latency targets: TTFW, barge-in response ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-8-ux-latency-targets-p1--new))
+- [ ] **Load Test Metrics v2 (Phase 9)** - Conversation-level metrics: turn completion, barge-in stress ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-9-conversation-level-metrics-p2--new))
 - [ ] Endurance testing (4-8 hour runs) - Ready with Load Test Metrics v2
 - [ ] Component isolation tests - ASR, LLM, TTS benchmarked separately
 - [ ] Failure injection (chaos engineering)

@@ -74,6 +74,7 @@ Ideas and direction. Not committed, order may change.
 ### Testing & Observability
 - [x] ~~Load Test Metrics v2 (Phase 1)~~ - ✅ **Done (v1.8.0)** - Event-based timing, negative latency detection
 - [x] ~~Load Test Metrics v2 (Phase 2)~~ - ✅ **Done (v1.9.1)** - Prometheus-based metrics, queue/compute separation ([detail](guides/features/PHASE2_QUEUE_COMPUTE_SEPARATION.md))
+- [ ] **Grafana Dashboard v2** 🎨 - Polish the "dull" dashboard with advanced visualizations ([detail](#grafana-dashboard-v2-improvements))
 - [ ] **Load Test Metrics v2 (Phase 3)** - Token metrics: TTFT, ITL, tokens/sec ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-3-token-metrics-p1))
 - [ ] **Load Test Metrics v2 (Phase 4)** - Audio normalization: RTFX, latency per second audio ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-4-audio-normalization-p1))
 - [ ] **Load Test Metrics v2 (Phase 5)** - Percentile distribution: P50/P90/P95/P99 ([detail](guides/features/LOAD_TEST_METRICS_V2.md#phase-5-percentile-distribution-p1))
@@ -201,6 +202,59 @@ During this warm-up period:
 
 ---
 
+## 🎨 Grafana Dashboard v2 Improvements {#grafana-dashboard-v2-improvements}
+
+**Problem**: Current dashboard is functional but "dull" — shows metrics but lacks visualization patterns that make bottleneck diagnosis intuitive.
+
+**Effort**: 0.5-1 day | **Priority**: 🟢 Medium
+
+### What's Missing
+
+| Gap | Current | Target |
+|-----|---------|--------|
+| **Latency Waterfall** | Separate panels per component | Stacked bar showing ASR→LLM→TTS breakdown like NVIDIA's 993ms SOL |
+| **Heatmaps** | Time-series lines only | Latency distribution heatmap (spot bimodal patterns, tail latencies) |
+| **SLO Burn-down** | No SLO tracking | Red/yellow/green panels with "budget remaining" for P95 < 2s |
+| **Test Run Annotations** | Manual correlation | Auto-annotate load test start/end from Prometheus |
+| **UX Score Panel** | No aggregate metric | Single 0-100 score: TTFW + turn latency + barge-in response |
+| **Queue vs Compute Split** | Combined latency only | Side-by-side: queue wait vs actual compute per component |
+| **Comparison View** | No baselines | "vs last test" or "vs baseline" delta visualization |
+
+### Quick Wins (Copy-Paste Ready)
+
+**1. Latency Heatmap** — Spot bimodal distributions instantly:
+```promql
+sum(rate(voice_gateway_e2e_latency_seconds_bucket[5m])) by (le)
+```
+- Panel type: Heatmap
+- Shows: Hot spots at specific latency buckets under load
+
+**2. Component Waterfall** — Where's the bottleneck?
+- Panel type: Bar gauge (horizontal, stacked)
+- Queries: P50 of `asr_latency`, `llm_ttft`, `tts_latency`
+- Visual: Stacked bar totaling E2E latency
+
+**3. SLO Status Panel**:
+```promql
+(histogram_quantile(0.95, sum(rate(voice_gateway_e2e_latency_seconds_bucket[5m])) by (le)) < 2) * 100
+```
+- Panel type: Stat with color thresholds
+- Green: P95 < 2s, Yellow: 2-3s, Red: >3s
+
+**4. Load Test Annotations**:
+```promql
+changes(voice_gateway_requests_total[5m]) > 10
+```
+- Use Grafana annotations API to mark test windows
+
+### Reference Dashboards
+
+- [Grafana E2E Latency Heatmap Example](https://grafana.com/grafana/dashboards/14321)
+- [SLO Dashboard Pattern](https://grafana.com/blog/2020/02/20/how-to-use-grafana-slos/)
+- [NVIDIA Riva Dashboard](https://docs.nvidia.com/deeplearning/riva/user-guide/docs/monitoring.html)
+
+---
+
 ## Feature Detail Pages
 
 All features have detailed implementation specs in `docs/guides/features/`:
@@ -219,6 +273,7 @@ All features have detailed implementation specs in `docs/guides/features/`:
 | Voice Prosody | 📋 Planned | [VOICE_PROSODY_WARMTH.md](guides/features/VOICE_PROSODY_WARMTH.md) |
 | Conversational Repairs | 📋 Planned | [CONVERSATIONAL_REPAIRS.md](guides/features/CONVERSATIONAL_REPAIRS.md) |
 | Thread Pool Analysis | ✅ Done | [THREAD_POOL_STARVATION_ANALYSIS.md](guides/features/THREAD_POOL_STARVATION_ANALYSIS.md) |
+| **Grafana Dashboard v2** | 📋 Planned | [→ Details](#grafana-dashboard-v2-improvements) |
 
 ---
 

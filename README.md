@@ -3,7 +3,7 @@
 A scalable, low-latency Voice-to-Voice AI pipeline using NVIDIA NIMs on Kubernetes.
 
 [![Status](https://img.shields.io/badge/status-production-brightgreen)]()
-[![Version](https://img.shields.io/badge/version-1.6.0-blue)]()
+[![Version](https://img.shields.io/badge/version-1.9.2-blue)]()
 [![K8s](https://img.shields.io/badge/kubernetes-ready-blue)]()
 
 ## Overview
@@ -28,14 +28,20 @@ Real-time voice conversation system where users speak naturally and receive spok
 
 ### Key Features
 
-- **Full NIM Stack**: Parakeet 1.1B ASR + Magpie TTS + Qwen 2.5 7B LLM
-- **Conversation Memory**: Multi-turn context with Redis session store (v1.4.0)
-- **Filler Audio**: "Hmm...", "Let me think..." acknowledgment for slow responses (v1.5.0)
-- **Barge-In Support**: Interrupt assistant mid-response with adaptive VAD (v1.6.0)
+| Feature | Version | Description |
+|---------|---------|-------------|
+| **Full NIM Stack** | v1.0.0 | Parakeet 1.1B ASR + Magpie TTS + Qwen 2.5 7B LLM |
+| **Conversation Memory** | v1.4.0 | Multi-turn context with Redis session store |
+| **Filler Audio** | v1.5.0 | "Hmm...", "Let me think..." when response is slow (>600ms) |
+| **Barge-In Support** | v1.6.0 | Interrupt assistant mid-response with adaptive VAD |
+| **Phrase-Level TTS** | v1.7.0 | Faster first-audio via smart phrase splitting (~200ms faster) |
+| **Load Test Metrics v2** | v1.8.0+ | Prometheus-based metrics, queue/compute separation |
+
+**Infrastructure:**
 - **Multilingual**: 25 languages supported (ASR + TTS)
 - **Real-time Streaming**: gRPC bidirectional streaming for minimal latency
-- **Independent Scaling**: ASR, TTS, LLM scale independently
-- **Fast Deployment**: Pre-optimized containers (5-10 min vs 20-40 min)
+- **Independent Scaling**: ASR, TTS, LLM scale independently via HPA
+- **Observability**: Prometheus metrics, Grafana dashboards, GPU monitoring
 - **Production Ready**: Health probes, resource limits, PDB, graceful shutdown
 
 ### Tech Stack
@@ -105,10 +111,12 @@ cd voice-client && uv run test_mic_client.py
 ### GPU Allocation
 
 ```
-GPU 0: LLM NIM (Qwen 2.5 7B) - ~20GB VRAM
-GPU 1: ASR NIM (Parakeet 1.1B) - ~6GB VRAM
-GPU 2: TTS NIM (Magpie) - ~8GB VRAM
+GPU 0: ASR NIM (Parakeet 1.1B) - ~14GB VRAM
+GPU 1: TTS NIM (Magpie) - ~10GB VRAM
+GPU 2: LLM NIM (Qwen 2.5 7B) - ~20GB VRAM
 ```
+
+> **Note**: Each NIM requires a dedicated GPU. A100 80GB recommended for production.
 
 ## Documentation
 
@@ -127,6 +135,7 @@ GPU 2: TTS NIM (Magpie) - ~8GB VRAM
 | [Deployment Guide](docs/guides/DEPLOYMENT.md) | Full K8s deployment instructions |
 | [Client Setup](docs/guides/CLIENT_SETUP.md) | Mac/mobile client configuration |
 | [Observability Guide](docs/guides/OBSERVABILITY.md) | Prometheus, Grafana, GPU metrics |
+| [Load Testing](docs/guides/features/LOAD_TEST_METRICS_V2.md) | Load test framework, Prometheus metrics |
 | [Voice UX Best Practices](docs/guides/VOICE_UX_BEST_PRACTICES.md) | Design principles for natural voice |
 | [Configuration Reference](docs/reference/CONFIGURATION.md) | All config options |
 
@@ -164,16 +173,19 @@ voice-voice-workflow/
 
 ## Version History
 
-| Version | Description |
-|---------|-------------|
-| **v1.6.0** | Barge-in support with Hot-Cut pattern and adaptive VAD |
-| v1.5.0 | Filler audio with First-Chunk Timeout pattern |
-| v1.4.0 | Conversation memory with Redis session store |
-| v1.3.0 | Natural conversation system prompt |
-| v1.2.0 | Swap LLM to Qwen 2.5 7B Instruct |
-| v1.1.1 | Fix PV/PVC deployment, MIG support |
-| v1.0.0 | Full NIM stack (Parakeet 1.1B + Magpie TTS) |
-| v0.6.0 | LLM parameter optimization |
+| Version | Date | Description |
+|---------|------|-------------|
+| **v1.9.2** | 2026-01-30 | ASR compute latency from Riva (true NIM timing) |
+| v1.9.1 | 2026-01-30 | Load Test Metrics v2 Phase 2: Prometheus queries |
+| v1.9.0 | 2026-01-30 | Queue/compute separation with semaphores |
+| v1.8.0 | 2026-01-29 | Load Test Metrics v2 Phase 1: Event-based timing |
+| v1.7.0 | 2026-01-11 | Phrase-level TTS with smart heuristic buffering |
+| v1.6.0 | 2026-01-10 | Barge-in support with Hot-Cut pattern |
+| v1.5.0 | 2026-01-09 | Filler audio with First-Chunk Timeout pattern |
+| v1.4.0 | 2026-01-07 | Conversation memory with Redis session store |
+| v1.3.0 | 2026-01-06 | Natural conversation system prompt |
+| v1.2.0 | 2026-01-06 | Swap LLM to Qwen 2.5 7B Instruct |
+| v1.0.0 | 2026-01-04 | Full NIM stack (Parakeet 1.1B + Magpie TTS) |
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed changes.
 
@@ -188,11 +200,22 @@ The version is read at runtime via `importlib.metadata`. See [docs/reference/VER
 
 ## Performance
 
-**Benchmark Results** (100 concurrent users):
-- P50 Latency: 3.3s
-- P95 Latency: 4.0s  
-- Success Rate: 100%
-- Throughput: 11 req/s (GPU-bound)
+**Benchmark Results** (50 concurrent users, v1.9.2):
+
+| Metric | Value | Source |
+|--------|-------|--------|
+| E2E P50 | ~1.2s | Prometheus server-side |
+| E2E P95 | ~2.1s | Prometheus server-side |
+| LLM TTFT P50 | ~44ms | Gateway histogram |
+| Success Rate | 95-99% | Depends on HPA scaling |
+| Throughput | ~2.4 req/s | GPU-bound |
+
+**Component Breakdown** (queue + compute separation):
+- ASR Compute: ~50-150ms (stable under load)
+- LLM TTFT: ~44-89ms (queue wait varies)
+- TTS TTFB: ~120-180ms
+
+See [Load Test Metrics v2](docs/guides/features/LOAD_TEST_METRICS_V2.md) for methodology.
 
 ## Contributing
 
